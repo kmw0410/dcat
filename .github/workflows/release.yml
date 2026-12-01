@@ -3,6 +3,9 @@ name: Release
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - flake.nix
+      - flake.lock
   workflow_dispatch:
 
 permissions:

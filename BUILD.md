@@ -51,7 +51,7 @@ cargo build --locked
 After changing GitHub Actions configuration, also validate the workflows:
 
 ```sh
-nix shell nixpkgs#actionlint --command actionlint .github/workflows/validate.yml .github/workflows/release.yml
+nix shell nixpkgs#actionlint --command actionlint .github/workflows/*.yml
 ```
 
 ## GitHub Actions releases
@@ -59,6 +59,8 @@ nix shell nixpkgs#actionlint --command actionlint .github/workflows/validate.yml
 [validate.yml](.github/workflows/validate.yml) supports pull requests, manual runs, and calls from other workflows. It runs the four validation commands above using stable Rust.
 
 [release.yml](.github/workflows/release.yml) runs on every push to `main`, or manually on `main`. It calls validation, reads the Cargo version, builds each architecture, and publishes a regular release, in that order. All builds must succeed before publication. Every job uses a standard GitHub-hosted runner.
+
+[flake-update.yml](.github/workflows/flake-update.yml) refreshes `flake.lock` on regular `main` pushes or manual runs. It runs `nix flake check` before committing and pushing a changed lock file. After that push it dispatches [nix-check.yml](.github/workflows/nix-check.yml), which checks the updated commit. Direct pushes that change only `flake.nix` or `flake.lock` also run only the Nix check; they do not start the release workflow. The update uses the workflow's `GITHUB_TOKEN`, so its push does not itself trigger another push workflow.
 
 | Platform | Rust target | Runner | Build method |
 | --- | --- | --- | --- |
