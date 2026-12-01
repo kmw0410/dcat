@@ -3,6 +3,108 @@ use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Tag};
 use std::path::Path;
 use unicode_width::UnicodeWidthStr;
 
+const LINK_END: &str = "\x1b]8;;\x1b\\";
+
+fn plain_inline(nodes: &[Node<'_>]) -> String {
+    let mut out = String::new();
+    for node in nodes {
+        match node {
+            Node::Leaf(Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t)) => {
+                out.push_str(&crate::output::safe_text(t));
+            }
+            Node::Leaf(Event::SoftBreak | Event::HardBreak) => out.push(' '),
+            Node::Container(_, children) => out.push_str(&plain_inline(children)),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn code_text(nodes: &[Node<'_>]) -> String {
+    let mut out = String::new();
+    for node in nodes {
+        match node {
+            Node::Leaf(Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t)) => {
+                out.push_str(&crate::output::safe_code(t));
+            }
+            Node::Container(_, children) => out.push_str(&code_text(children)),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn encode_file_uri(path: &Path) -> String {
+    let mut uri = String::from("file://");
+    for byte in path.to_string_lossy().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(byte) {
+            uri.push(char::from(*byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
+}
+
+fn decode_uri_path(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = |byte: u8| (byte as char).to_digit(16).map(|digit| digit as u8);
+            if let (Some(high), Some(low)) = (hex(bytes[index + 1]), hex(bytes[index + 2])) {
+                decoded.push(high * 16 + low);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn link_target(dest: &str, base: &Path) -> Option<String> {
+    if dest.chars().any(char::is_control) {
+        return None;
+    }
+    let lower = dest.to_ascii_lowercase();
+    if lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:")
+        || lower.starts_with("file://")
+    {
+        return (!dest.chars().any(char::is_whitespace)).then(|| dest.to_owned());
+    }
+    if dest.is_empty() || dest.starts_with('#') || dest.contains(':') {
+        return None;
+    }
+    let (file, fragment) = dest.split_once('#').unwrap_or((dest, ""));
+    let file = decode_uri_path(file)?;
+    if file.chars().any(char::is_control) {
+        return None;
+    }
+    let path = base.join(file);
+    let path = if path.is_absolute() {
+        path
+    } else {
+        std::env::current_dir().ok()?.join(path)
+    };
+    let mut uri = encode_file_uri(&path);
+    if !fragment.is_empty() {
+        uri.push('#');
+        for byte in fragment.as_bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(byte) {
+                uri.push(char::from(*byte));
+            } else {
+                uri.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    Some(uri)
+}
+
 pub struct Renderer<'a> {
     pub color: bool,
     pub width: usize,
@@ -16,13 +118,23 @@ impl Renderer<'_> {
         for node in nodes {
             match node {
                 Node::Leaf(Event::Text(t) | Event::Html(t) | Event::InlineHtml(t)) => {
-                    out.push_str(t)
+                    out.push_str(&crate::output::safe_text(t))
                 }
-                Node::Leaf(Event::Code(t)) => out.push_str(&self.styled(t, "\x1b[33m")),
+                Node::Leaf(Event::Code(t)) => {
+                    out.push_str(&self.styled(&crate::output::safe_text(t), "\x1b[33m"))
+                }
                 Node::Leaf(Event::SoftBreak) => out.push(' '),
                 Node::Leaf(Event::HardBreak) => out.push('\n'),
                 Node::Leaf(Event::TaskListMarker(done)) => {
                     out.push_str(if *done { "☑ " } else { "☐ " })
+                }
+                Node::Container(Tag::Image { dest_url, .. }, children) => {
+                    out.push_str(&crate::images::render(
+                        &self.base.join(dest_url.as_ref()),
+                        &plain_inline(children),
+                        self.protocol,
+                        self.images,
+                    ));
                 }
                 Node::Container(tag, children) => {
                     let text = self.inline(children);
@@ -30,22 +142,30 @@ impl Renderer<'_> {
                         Tag::Strong => out.push_str(&self.styled(&text, "\x1b[1m")),
                         Tag::Emphasis => out.push_str(&self.styled(&text, "\x1b[3m")),
                         Tag::Link { dest_url, .. } => {
-                            if text == dest_url.as_ref() {
-                                out.push_str(&self.styled(&text, "\x1b[4;34m"));
+                            let destination = crate::output::safe_text(dest_url);
+                            let label = self.styled(&text, "\x1b[4;34m");
+                            let displayed = if text == destination {
+                                label
                             } else {
-                                out.push_str(&format!(
-                                    "{} ({dest_url})",
-                                    self.styled(&text, "\x1b[4;34m")
-                                ));
+                                format!("{label} ({destination})")
+                            };
+                            if self.color
+                                && !text.contains("\x1b_G")
+                                && !text.contains("\x1b]1337;")
+                                && !text.contains("\x1bP")
+                            {
+                                if let Some(target) = link_target(dest_url, self.base) {
+                                    out.push_str(&format!(
+                                        "\x1b]8;;{target}\x1b\\{displayed}{LINK_END}"
+                                    ));
+                                } else {
+                                    out.push_str(&displayed);
+                                }
+                            } else {
+                                out.push_str(&displayed);
                             }
                         }
                         Tag::Strikethrough => out.push_str(&self.styled(&text, "\x1b[9m")),
-                        Tag::Image { dest_url, .. } => out.push_str(&crate::images::render(
-                            &self.base.join(dest_url.as_ref()),
-                            &text,
-                            self.protocol,
-                            self.images,
-                        )),
                         _ => out.push_str(&text),
                     }
                 }
@@ -65,7 +185,7 @@ impl Renderer<'_> {
         }
     }
     fn paragraph(&self, text: &str, prefix: &str) -> String {
-        if text.contains("\x1b_G") || text.contains("\x1bP") || text.contains("\x1b]") {
+        if text.contains("\x1b_G") || text.contains("\x1bP") || text.contains("\x1b]1337;") {
             return format!("{prefix}{text}\n");
         }
         text.split('\n')
@@ -125,7 +245,7 @@ impl Renderer<'_> {
                     out.push_str(&format!("{prefix}\n"));
                 }
                 Node::Container(Tag::CodeBlock(kind), children) => {
-                    let text = self.inline(children);
+                    let text = code_text(children);
                     let lang = match kind {
                         CodeBlockKind::Fenced(l) => l.split_whitespace().next().unwrap_or(""),
                         _ => "",
@@ -265,5 +385,22 @@ impl Renderer<'_> {
         }
         out.push('\n');
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn link_targets_reject_controls_and_unsafe_schemes() {
+        let base = Path::new("docs");
+        assert!(link_target("https://example.com/\x1b]52", base).is_none());
+        assert!(link_target("javascript:alert(1)", base).is_none());
+        assert!(link_target("#fragment", base).is_none());
+        let relative = link_target("a file.md", base).unwrap();
+        assert!(relative.contains("docs/a%20file.md"));
+        let relative = link_target("a%20file.md", base).unwrap();
+        assert!(relative.starts_with("file://"));
+        assert!(relative.contains("docs/a%20file.md"));
     }
 }

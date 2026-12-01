@@ -110,11 +110,34 @@ mod tests {
             .save(&path)
             .unwrap();
         let source = "![sample](sample.png)";
-        let kitty = render(source, false, 80, &dir, Protocol::Kitty, true);
+        let iterm = render(source, false, 80, &dir, Protocol::Iterm2, true);
         let fallback = render(source, false, 80, &dir, Protocol::None, true);
         std::fs::remove_dir_all(dir).unwrap();
-        assert!(kitty.contains("\x1b_Ga=T,f=100,q=2,"));
+        assert!(iterm.contains("\x1b]1337;File=inline=1;"));
         assert!(fallback.contains("[Image: sample"));
         assert!(!fallback.contains('\x1b'));
+    }
+    #[test]
+    fn links_are_clickable_only_with_terminal_formatting() {
+        let source = "[A long website label](https://example.com/path)";
+        let colored = render(source, true, 15, Path::new("."), Protocol::None, false);
+        assert!(colored.contains("\x1b]8;;https://example.com/path\x1b\\"));
+        assert!(colored.contains("\x1b]8;;\x1b\\"));
+        for line in colored.lines().filter(|line| !line.is_empty()) {
+            assert!(textwrap::core::display_width(line) <= 15, "{line:?}");
+        }
+        let plain = render(source, false, 80, Path::new("."), Protocol::None, false);
+        assert!(!plain.contains("\x1b]8;;"));
+        assert!(plain.contains("https://example.com/path"));
+    }
+    #[test]
+    fn markdown_controls_cannot_inject_terminal_commands() {
+        let source = "before \x1b]52;c;SGVsbG8=\x07 after\n\n`code\x1b[31m`";
+        let result = plain(source, 80);
+        assert!(!result.contains('\x1b'));
+        assert!(!result.contains('\x07'));
+        assert!(result.contains('�'));
+        let colored = render(source, true, 80, Path::new("."), Protocol::None, false);
+        assert!(!colored.contains("\x1b]52"));
     }
 }

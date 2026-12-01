@@ -1,5 +1,36 @@
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 use unicode_width::UnicodeWidthChar;
+
+pub fn safe_text(text: &str) -> Cow<'_, str> {
+    if !text.chars().any(char::is_control) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        text.chars()
+            .map(|c| if c.is_control() { '�' } else { c })
+            .collect(),
+    )
+}
+
+pub fn safe_code(text: &str) -> Cow<'_, str> {
+    if !text
+        .chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\t')
+    {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        text.chars()
+            .map(|c| {
+                if c.is_control() && c != '\n' && c != '\t' {
+                    '�'
+                } else {
+                    c
+                }
+            })
+            .collect(),
+    )
+}
 
 // SGR sequences occupy no cells; wrap by terminal cells rather than bytes.
 fn wrap_source(line: &str, width: usize) -> Vec<String> {
@@ -256,6 +287,12 @@ impl ActiveStyle {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rendered_text_replaces_terminal_controls() {
+        assert_eq!(safe_text("a\x1b]52;c;data\x07\rb"), "a�]52;c;data��b");
+        assert_eq!(safe_text("\tcode\n"), "�code�");
+        assert_eq!(safe_code("\tcode\n"), "\tcode\n");
+    }
     #[test]
     fn wrapped_lines_keep_the_gutter() {
         let display = crate::config::Display {

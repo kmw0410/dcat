@@ -1,7 +1,7 @@
 # Terminal image check
 
-Run this check outside tmux and screen in each terminal you want to support. Automated tests verify the
-protocol bytes and environment selection; the final visual result needs a real
+Run this check outside tmux and screen in each terminal you want to support. Automated tests verify
+protocol bytes, environment selection, and Kitty query replies through a pseudo terminal; the final visual result needs a real
 terminal window. Do not redirect `dcat` output during this check.
 
 Create a visible local test image:
@@ -41,7 +41,7 @@ dcat --render "$test_dir/sample.md"
 Check that the colored checkerboard appears once, fits the window, and leaves
 the next shell prompt usable. Resize the terminal smaller and larger, then run
 the command again. Use `dcat configure` to select the matching protocol and
-repeat. A protocol that does not match the detected terminal should show an
+repeat. An unsupported protocol should show an
 `[Image: checkerboard (...)]` label instead of raw escape text.
 
 Check the fallback in the same window:

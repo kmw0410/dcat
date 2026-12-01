@@ -213,6 +213,7 @@ dependencies = [
  "clap",
  "crossterm",
  "image",
+ "libc",
  "pulldown-cmark",
  "serde",
  "syntect",

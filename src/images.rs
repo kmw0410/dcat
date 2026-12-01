@@ -1,6 +1,7 @@
 use crate::config::Protocol;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{io::Cursor, path::Path};
+mod probe;
 pub fn select(protocol: Protocol, terminal: bool) -> Protocol {
     let env = TerminalEnv::current();
     select_with_env(protocol, terminal, &env)
@@ -43,25 +44,47 @@ impl TerminalEnv {
 }
 
 fn select_with_env(protocol: Protocol, terminal: bool, env: &TerminalEnv) -> Protocol {
-    if !terminal || protocol == Protocol::None {
+    if !terminal || protocol == Protocol::None || env.term == "dumb" {
         return Protocol::None;
     }
     let detected = env.detected();
-    if protocol == Protocol::Auto || protocol == detected {
-        detected
-    } else {
-        Protocol::None
+    match protocol {
+        // Kitty is a candidate on unknown terminals. The graphics query at image
+        // output time confirms support before any image escape is emitted.
+        Protocol::Auto if matches!(detected, Protocol::Iterm2 | Protocol::Sixel) => detected,
+        Protocol::Auto | Protocol::Kitty => Protocol::Kitty,
+        requested if requested == detected => requested,
+        _ => Protocol::None,
     }
 }
 
 pub fn render(path: &Path, alt: &str, protocol: Protocol, enabled: bool) -> String {
-    let fallback = || format!("[Image: {alt} ({})]", path.display());
+    render_with_probe(path, alt, protocol, enabled, true)
+}
+
+fn render_with_probe(
+    path: &Path,
+    alt: &str,
+    protocol: Protocol,
+    enabled: bool,
+    verify_kitty: bool,
+) -> String {
+    let fallback = || {
+        format!(
+            "[Image: {} ({})]",
+            crate::output::safe_text(alt),
+            crate::output::safe_text(&path.to_string_lossy())
+        )
+    };
     if !enabled || protocol == Protocol::None {
         return fallback();
     }
     let Ok(img) = image::open(path) else {
         return fallback();
     };
+    if verify_kitty && protocol == Protocol::Kitty && !probe::supports_kitty() {
+        return fallback();
+    }
     let (max_width, max_height) = image_bounds();
     let img = img.thumbnail(max_width, max_height);
     if protocol == Protocol::Sixel {
@@ -174,7 +197,7 @@ mod tests {
         }
     }
     #[test]
-    fn explicit_protocol_requires_matching_terminal() {
+    fn kitty_is_probed_and_other_protocols_require_matching_environment() {
         for (env, expected) in [
             (
                 TerminalEnv {
@@ -197,14 +220,14 @@ mod tests {
                 },
                 Protocol::Sixel,
             ),
-            (TerminalEnv::default(), Protocol::None),
+            (TerminalEnv::default(), Protocol::Kitty),
             (
                 TerminalEnv {
                     term: "tmux-256color".into(),
                     kitty_window: true,
                     ..Default::default()
                 },
-                Protocol::None,
+                Protocol::Kitty,
             ),
         ] {
             assert_eq!(select_with_env(Protocol::Auto, true, &env), expected);
@@ -212,7 +235,7 @@ mod tests {
                 let selected = select_with_env(protocol, true, &env);
                 assert_eq!(
                     selected,
-                    if protocol == expected {
+                    if protocol == Protocol::Kitty || protocol == env.detected() {
                         protocol
                     } else {
                         Protocol::None
@@ -220,6 +243,15 @@ mod tests {
                 );
             }
         }
+        let dumb = TerminalEnv {
+            term: "dumb".into(),
+            ..Default::default()
+        };
+        assert_eq!(select_with_env(Protocol::Auto, true, &dumb), Protocol::None);
+        assert_eq!(
+            select_with_env(Protocol::Kitty, true, &dumb),
+            Protocol::None
+        );
     }
     #[test]
     fn missing_image_falls_back() {
@@ -231,6 +263,10 @@ mod tests {
         );
         assert!(s.contains("diagram"));
         assert!(!s.contains('\x1b'));
+        let unsafe_path = Path::new("/missing-\x1b]52.png");
+        let fallback = render(unsafe_path, "alt\x1b]52", Protocol::None, true);
+        assert!(!fallback.contains('\x1b'));
+        assert!(fallback.contains('�'));
     }
     #[test]
     fn image_backends_emit_expected_protocols() {
@@ -239,7 +275,7 @@ mod tests {
         image::RgbImage::from_pixel(2, 2, image::Rgb([255, 0, 0]))
             .save(&path)
             .unwrap();
-        let kitty = render(&path, "sample", Protocol::Kitty, true);
+        let kitty = render_with_probe(&path, "sample", Protocol::Kitty, true, false);
         let sixel = render(&path, "sample", Protocol::Sixel, true);
         let iterm = render(&path, "sample", Protocol::Iterm2, true);
         let none = render(&path, "sample", Protocol::None, true);
