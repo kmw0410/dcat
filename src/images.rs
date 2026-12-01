@@ -2,20 +2,53 @@ use crate::config::Protocol;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{io::Cursor, path::Path};
 pub fn select(protocol: Protocol, terminal: bool) -> Protocol {
-    if !terminal {
+    let env = TerminalEnv::current();
+    select_with_env(protocol, terminal, &env)
+}
+
+#[derive(Default)]
+struct TerminalEnv {
+    term: String,
+    program: String,
+    kitty_window: bool,
+    iterm_session: bool,
+    multiplexer: bool,
+}
+
+impl TerminalEnv {
+    fn current() -> Self {
+        Self {
+            term: std::env::var("TERM").unwrap_or_default(),
+            program: std::env::var("TERM_PROGRAM").unwrap_or_default(),
+            kitty_window: std::env::var_os("KITTY_WINDOW_ID").is_some(),
+            iterm_session: std::env::var_os("ITERM_SESSION_ID").is_some(),
+            multiplexer: std::env::var_os("TMUX").is_some() || std::env::var_os("STY").is_some(),
+        }
+    }
+
+    fn detected(&self) -> Protocol {
+        // A multiplexer may not forward graphics escapes to its host terminal.
+        if self.multiplexer || self.term.starts_with("screen") || self.term.starts_with("tmux") {
+            Protocol::None
+        } else if self.kitty_window || self.term.contains("kitty") {
+            Protocol::Kitty
+        } else if self.program == "iTerm.app" || self.iterm_session {
+            Protocol::Iterm2
+        } else if self.term.contains("sixel") {
+            Protocol::Sixel
+        } else {
+            Protocol::None
+        }
+    }
+}
+
+fn select_with_env(protocol: Protocol, terminal: bool, env: &TerminalEnv) -> Protocol {
+    if !terminal || protocol == Protocol::None {
         return Protocol::None;
     }
-    if protocol != Protocol::Auto {
-        return protocol;
-    }
-    let term = std::env::var("TERM").unwrap_or_default();
-    let program = std::env::var("TERM_PROGRAM").unwrap_or_default();
-    if std::env::var_os("KITTY_WINDOW_ID").is_some() || term.contains("kitty") {
-        Protocol::Kitty
-    } else if program == "iTerm.app" || std::env::var_os("ITERM_SESSION_ID").is_some() {
-        Protocol::Iterm2
-    } else if term.contains("sixel") {
-        Protocol::Sixel
+    let detected = env.detected();
+    if protocol == Protocol::Auto || protocol == detected {
+        detected
     } else {
         Protocol::None
     }
@@ -141,6 +174,54 @@ mod tests {
         }
     }
     #[test]
+    fn explicit_protocol_requires_matching_terminal() {
+        for (env, expected) in [
+            (
+                TerminalEnv {
+                    term: "xterm-kitty".into(),
+                    ..Default::default()
+                },
+                Protocol::Kitty,
+            ),
+            (
+                TerminalEnv {
+                    program: "iTerm.app".into(),
+                    ..Default::default()
+                },
+                Protocol::Iterm2,
+            ),
+            (
+                TerminalEnv {
+                    term: "xterm-sixel".into(),
+                    ..Default::default()
+                },
+                Protocol::Sixel,
+            ),
+            (TerminalEnv::default(), Protocol::None),
+            (
+                TerminalEnv {
+                    term: "tmux-256color".into(),
+                    kitty_window: true,
+                    ..Default::default()
+                },
+                Protocol::None,
+            ),
+        ] {
+            assert_eq!(select_with_env(Protocol::Auto, true, &env), expected);
+            for protocol in [Protocol::Kitty, Protocol::Sixel, Protocol::Iterm2] {
+                let selected = select_with_env(protocol, true, &env);
+                assert_eq!(
+                    selected,
+                    if protocol == expected {
+                        protocol
+                    } else {
+                        Protocol::None
+                    }
+                );
+            }
+        }
+    }
+    #[test]
     fn missing_image_falls_back() {
         let s = render(
             Path::new("/nonexistent.png"),
@@ -150,5 +231,23 @@ mod tests {
         );
         assert!(s.contains("diagram"));
         assert!(!s.contains('\x1b'));
+    }
+    #[test]
+    fn image_backends_emit_expected_protocols() {
+        let path =
+            std::env::temp_dir().join(format!("dcat-image-protocol-{}.png", std::process::id()));
+        image::RgbImage::from_pixel(2, 2, image::Rgb([255, 0, 0]))
+            .save(&path)
+            .unwrap();
+        let kitty = render(&path, "sample", Protocol::Kitty, true);
+        let sixel = render(&path, "sample", Protocol::Sixel, true);
+        let iterm = render(&path, "sample", Protocol::Iterm2, true);
+        let none = render(&path, "sample", Protocol::None, true);
+        std::fs::remove_file(path).unwrap();
+        assert!(kitty.starts_with("\x1b_Ga=T,f=100,q=2,"));
+        assert!(sixel.starts_with("\x1bPq"));
+        assert!(iterm.starts_with("\x1b]1337;File=inline=1;"));
+        assert!(none.starts_with("[Image: sample"));
+        assert!(!none.contains('\x1b'));
     }
 }

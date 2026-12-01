@@ -46,7 +46,7 @@ dcat main.css --no-color
 cat index.html | dcat
 ```
 
-이미지 파일은 직접 열 수 없습니다. Markdown에서 참조한 이미지는 터미널이 이미지 프로토콜을 지원하면 표시됩니다. 소스 파일과 일반 stdin 입력은 들어오는 대로 출력하며, Markdown 렌더링은 문서 전체를 읽은 뒤 처리합니다.
+이미지 파일은 직접 열 수 없습니다. Markdown에서 참조한 이미지는 dcat이 터미널의 이미지 프로토콜을 감지하면 표시하고, 감지하지 못하면 이미지 설명을 표시합니다. 소스 파일과 일반 stdin 입력은 들어오는 대로 출력합니다. Markdown 렌더링은 문서 전체를 읽으며 입력 크기는 64 MiB로 제한됩니다. 더 큰 Markdown 파일은 `--source`로 볼 수 있습니다.
 
 ## 설정
 `dcat configure`에서 방향키와 Enter 키로 렌더링 여부, 이미지 프로토콜, 줄번호, 파일명 표시 여부를 변경할 수 있습니다. 설정 파일은 `$XDG_CONFIG_HOME/dcat/config.toml`에 저장됩니다. `XDG_CONFIG_HOME`이 설정되지 않은 경우 `~/.config/dcat/config.toml`에 저장됩니다.

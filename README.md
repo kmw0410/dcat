@@ -46,7 +46,7 @@ dcat main.css --no-color
 cat index.html | dcat
 ```
 
-Image files cannot be opened directly. Images referenced in Markdown are displayed when the terminal supports an image protocol. Source files and plain stdin are printed as they arrive; rendered Markdown is processed as a complete document.
+Image files cannot be opened directly. Images referenced in Markdown are displayed when dcat recognizes the terminal's image protocol; otherwise, an image label is shown. Source files and plain stdin are printed as they arrive. Rendered Markdown is processed as a complete document, with a 64 MiB input limit. Larger Markdown files can still be viewed with `--source`.
 
 ## Configuration
 Use the arrow keys and Enter in `dcat configure` to change rendering, image protocol, line numbers, and filename display. The configuration file is saved to `$XDG_CONFIG_HOME/dcat/config.toml`. If `XDG_CONFIG_HOME` is not set, it is saved to `~/.config/dcat/config.toml`.

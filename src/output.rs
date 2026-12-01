@@ -153,6 +153,7 @@ pub fn numbered_line(
         .or_else(|| line.strip_suffix('\n'))
         .unwrap_or(line);
     let mut out = String::new();
+    let mut active_style = ActiveStyle::default();
     for (part, content) in wrap_source(line.trim_end_matches('\r'), content_width)
         .iter()
         .enumerate()
@@ -168,14 +169,88 @@ pub fn numbered_line(
         out.push_str(&format!("{number:>digits$} │ "));
         if color {
             out.push_str("\x1b[0m");
+            active_style.write_to(&mut out);
         }
         out.push_str(content);
+        if color {
+            active_style.update(content);
+        }
         if color {
             out.push_str("\x1b[0m");
         }
         out.push('\n');
     }
     out
+}
+
+#[derive(Default)]
+struct ActiveStyle {
+    other: Vec<String>,
+    foreground: String,
+    background: String,
+}
+impl ActiveStyle {
+    fn write_to(&self, out: &mut String) {
+        for style in &self.other {
+            out.push_str(style);
+        }
+        out.push_str(&self.foreground);
+        out.push_str(&self.background);
+    }
+    fn update(&mut self, text: &str) {
+        let bytes = text.as_bytes();
+        let mut index = 0;
+        while index + 2 < bytes.len() {
+            if bytes[index] == 0x1b && bytes[index + 1] == b'[' {
+                if let Some(end) = bytes[index + 2..]
+                    .iter()
+                    .position(|b| (b'@'..=b'~').contains(b))
+                {
+                    let end = index + 2 + end;
+                    if bytes[end] == b'm' {
+                        let params = &text[index + 2..end];
+                        let values: Vec<_> = params
+                            .split(';')
+                            .filter_map(|n| n.parse::<u16>().ok())
+                            .collect();
+                        if params.is_empty() || values.first() == Some(&0) {
+                            *self = Self::default();
+                        }
+                        let sequence = &text[index..=end];
+                        let code = values.first().copied().unwrap_or(0);
+                        let fg = code == 38
+                            || code == 39
+                            || (30..=37).contains(&code)
+                            || (90..=97).contains(&code);
+                        let bg = code == 48
+                            || code == 49
+                            || (40..=47).contains(&code)
+                            || (100..=107).contains(&code);
+                        if fg {
+                            self.foreground.clear();
+                            self.foreground.push_str(sequence);
+                        }
+                        if bg {
+                            self.background.clear();
+                            self.background.push_str(sequence);
+                        }
+                        if !fg && !bg && !params.is_empty() && params != "0" {
+                            if let Some(position) = self.other.iter().position(|s| s == sequence) {
+                                self.other.remove(position);
+                            }
+                            if self.other.len() == 8 {
+                                self.other.remove(0);
+                            }
+                            self.other.push(sequence.to_owned());
+                        }
+                    }
+                    index = end + 1;
+                    continue;
+                }
+            }
+            index += 1;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -206,6 +281,25 @@ mod tests {
             vec!["\x1b[31m가나", "다\x1b[0m"]
         );
         assert_eq!(wrap_source("a\tb", 4), vec!["a   ", "b"]);
+    }
+    #[test]
+    fn wrapped_highlight_keeps_color_after_gutter() {
+        let result = numbered_line("\x1b[1m\x1b[31mabcdef\x1b[0m\n", 1, 3, 10, true);
+        assert!(result.contains("\x1b[0m\x1b[1m\x1b[31mef"), "{result:?}");
+        assert!(result.ends_with("\x1b[0m\n"));
+        let reset = numbered_line("\x1b[31mab\x1b[0mcd\n", 1, 3, 8, true);
+        assert!(reset.contains("\x1b[0mcd"));
+        let rgb = numbered_line(
+            "\x1b[38;2;30;100;0m\x1b[48;2;40;50;60mabcdef\n",
+            1,
+            3,
+            10,
+            true,
+        );
+        assert!(rgb.contains("\x1b[0m\x1b[38;2;30;100;0m\x1b[48;2;40;50;60mef"));
+        let repeated = "\x1b[38;2;255;0;0mx".repeat(500);
+        let wrapped = numbered_line(&repeated, 1, 3, 8, true);
+        assert!(wrapped.len() < repeated.len() * 6);
     }
     #[test]
     fn independent_display_options() {

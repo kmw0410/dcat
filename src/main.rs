@@ -9,6 +9,7 @@ use std::{
     io::{self, BufRead, IsTerminal, Read, Write},
     path::{Path, PathBuf},
 };
+const MAX_MARKDOWN_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Parser)]
 #[command(
@@ -88,8 +89,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let path = Path::new("stdin");
         let language = language(path, args.language.as_deref());
         if rendering && is_markdown(language) {
-            let mut data = Vec::new();
-            io::stdin().read_to_end(&mut data)?;
+            let data = read_markdown(io::stdin().lock(), path)?;
             out.write_all(render_markdown(&data, path)?.as_bytes())?;
         } else {
             stream_source(
@@ -120,14 +120,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 out.write_all(b"\n")?;
             }
             if rendering && is_markdown(language) {
-                let mut data = Vec::new();
-                if path == Path::new("-") {
-                    io::stdin().read_to_end(&mut data)?;
+                let data = if path == Path::new("-") {
+                    read_markdown(io::stdin().lock(), label)?
                 } else {
-                    std::fs::File::open(path)
-                        .map_err(|e| format!("{}: {e}", path.display()))?
-                        .read_to_end(&mut data)?;
-                }
+                    let file = std::fs::File::open(path)
+                        .map_err(|e| format!("{}: {e}", path.display()))?;
+                    read_markdown(file, label)?
+                };
                 if args.files.len() > 1 && terminal && !args.plain {
                     out.write_all(output::document_header(label, color, width).as_bytes())?;
                 }
@@ -208,6 +207,24 @@ fn is_image_path(path: &Path) -> bool {
             )
         })
 }
+fn read_markdown(reader: impl Read, path: &Path) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    read_markdown_with_limit(reader, path, MAX_MARKDOWN_BYTES)
+}
+fn read_markdown_with_limit(
+    reader: impl Read,
+    path: &Path,
+    limit: u64,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut data = Vec::new();
+    reader
+        .take(limit + 1)
+        .read_to_end(&mut data)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if data.len() as u64 > limit {
+        return Err(format!("{}: Markdown input exceeds the 64 MiB rendering limit; use --source to view it as text", path.display()).into());
+    }
+    Ok(data)
+}
 struct SourceView<'a> {
     display_enabled: bool,
     color: bool,
@@ -270,5 +287,22 @@ fn main() {
         }
         eprintln!("dcat: {e}");
         std::process::exit(1);
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn markdown_reader_accepts_limit_and_rejects_more() {
+        let path = Path::new("large.md");
+        assert_eq!(
+            read_markdown_with_limit(&b"abcd"[..], path, 4).unwrap(),
+            b"abcd"
+        );
+        let error = read_markdown_with_limit(&b"abcde"[..], path, 4)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("large.md"));
+        assert!(error.contains("--source"));
     }
 }

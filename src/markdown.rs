@@ -101,4 +101,20 @@ mod tests {
         );
         assert!(rendered.contains("══════\n"));
     }
+    #[test]
+    fn markdown_image_uses_selected_backend_or_fallback() {
+        let dir = std::env::temp_dir().join(format!("dcat-markdown-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sample.png");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([0, 0, 255]))
+            .save(&path)
+            .unwrap();
+        let source = "![sample](sample.png)";
+        let kitty = render(source, false, 80, &dir, Protocol::Kitty, true);
+        let fallback = render(source, false, 80, &dir, Protocol::None, true);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(kitty.contains("\x1b_Ga=T,f=100,q=2,"));
+        assert!(fallback.contains("[Image: sample"));
+        assert!(!fallback.contains('\x1b'));
+    }
 }
