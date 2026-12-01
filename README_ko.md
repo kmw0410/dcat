@@ -7,9 +7,16 @@ Rust로 제작된 Linux용 터미널 마크다운·문서 뷰어
 dcat은 다음과 같은 기능을 제공합니다.
 
 - Markdown 파일 렌더링
-- 파일 구문 강조 (Rust, Python, C, C++, C#, Java, Go, JavaScript, TypeScript, TSX, TOML, Nix, Dockerfile, Ruby, PHP, Lua, Scala, Haskell, HTML, CSS, JSON, YAML, XML, SQL, Markdown, LaTeX, reStructuredText, Bash, Makefile, Diff 등)
+- 파일 구문 강조
 - 이미지 출력 **(지원하는 터미널에서만 사용 가능)**
 - 플래그 및 옵션 지원
+
+<details>
+<summary>지원 언어 및 파일 형식</summary>
+
+Rust, Python, C, C++, C#, Java, Go, JavaScript, TypeScript, TSX, TOML, Nix, Dockerfile, Ruby, PHP, Lua, Scala, Haskell, HTML, CSS, JSON, YAML, XML, SQL, Markdown, LaTeX, reStructuredText, Bash, Makefile, Diff 등
+
+</details>
 
 ## 빌드 및 설치
 [BUILD.md](./BUILD.md) (영문)을 참고하여 빌드 후 설치를 진행하세요. 또는 Releases에 올라와있는 바이너리 파일을 사용해도 됩니다.

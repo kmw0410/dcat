@@ -7,9 +7,16 @@ A terminal Markdown and document viewer for Linux, written in Rust.
 dcat provides the following features:
 
 - Markdown rendering
-- Syntax highlighting (Rust, Python, C, C++, C#, Java, Go, JavaScript, TypeScript, TSX, TOML, Nix, Dockerfile, Ruby, PHP, Lua, Scala, Haskell, HTML, CSS, JSON, YAML, XML, SQL, Markdown, LaTeX, reStructuredText, Bash, Makefile, Diff, and more)
+- Syntax highlighting
 - Image display **(available only in supported terminals)**
 - Command-line flags and options
+
+<details>
+<summary>Supported languages and file types</summary>
+
+Rust, Python, C, C++, C#, Java, Go, JavaScript, TypeScript, TSX, TOML, Nix, Dockerfile, Ruby, PHP, Lua, Scala, Haskell, HTML, CSS, JSON, YAML, XML, SQL, Markdown, LaTeX, reStructuredText, Bash, Makefile, Diff, and more.
+
+</details>
 
 ## Build and installation
 Follow [BUILD.md](./BUILD.md) to build and install dcat, or use a prebuilt binary available under Releases.
