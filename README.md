@@ -9,6 +9,7 @@ dcat provides the following features:
 - Markdown rendering
 - Syntax highlighting
 - Image display **(available only in supported terminals)**
+- Checkbox lists, strikethrough, and links in rendered Markdown
 - Command-line flags and options
 
 <details>
@@ -35,6 +36,8 @@ dcat YOUR_DOCUMENTS.md --render # Display rendered Markdown (for this invocation
 # Source code
 dcat main.rs
 dcat --language python main.py # Specify the language
+dcat --list-languages # Show all supported syntax names and extensions
+dcat main.rs lib.rs # Display multiple files in order
 
 # Disable colors
 dcat main.css --no-color
@@ -42,6 +45,8 @@ dcat main.css --no-color
 # Pipe input
 cat index.html | dcat
 ```
+
+Image files cannot be opened directly. Images referenced in Markdown are displayed when the terminal supports an image protocol. Source files and plain stdin are printed as they arrive; rendered Markdown is processed as a complete document.
 
 ## Configuration
 Use the arrow keys and Enter in `dcat configure` to change rendering, image protocol, line numbers, and filename display. The configuration file is saved to `$XDG_CONFIG_HOME/dcat/config.toml`. If `XDG_CONFIG_HOME` is not set, it is saved to `~/.config/dcat/config.toml`.

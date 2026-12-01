@@ -6,7 +6,7 @@ pub struct Config {
     pub rendering: Rendering,
     pub display: Display,
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Display {
     pub line_numbers: bool,

@@ -37,6 +37,7 @@ fn wrap_source(line: &str, width: usize) -> Vec<String> {
     lines
 }
 
+#[cfg(test)]
 pub fn source(
     text: &str,
     line_count: usize,
@@ -97,6 +98,81 @@ pub fn source(
     }
     out.push_str(reset);
     if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+pub fn header(
+    path: &Path,
+    digits: usize,
+    width: usize,
+    display: &crate::config::Display,
+    color: bool,
+) -> String {
+    if !display.file_name {
+        return String::new();
+    }
+    let label: String = path
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_control() { '�' } else { c })
+        .collect();
+    let dim = if color { "\x1b[2m" } else { "" };
+    let reset = if color { "\x1b[0m" } else { "" };
+    if display.line_numbers {
+        format!(
+            "{dim}{:digits$} │ {label}\n{}┼{}{reset}\n",
+            "",
+            "─".repeat(digits + 1),
+            "─".repeat(width.saturating_sub(digits + 2))
+        )
+    } else {
+        format!("{dim}{label}\n{}{reset}\n", "─".repeat(width))
+    }
+}
+pub fn document_header(path: &Path, color: bool, width: usize) -> String {
+    let label: String = path
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_control() { '�' } else { c })
+        .collect();
+    let dim = if color { "\x1b[2m" } else { "" };
+    let reset = if color { "\x1b[0m" } else { "" };
+    format!("{dim}{label}\n{}{reset}\n", "─".repeat(width))
+}
+pub fn numbered_line(
+    line: &str,
+    number: usize,
+    digits: usize,
+    width: usize,
+    color: bool,
+) -> String {
+    let content_width = width.saturating_sub(digits + 3).max(1);
+    let line = line
+        .strip_suffix("\n\x1b[0m")
+        .or_else(|| line.strip_suffix('\n'))
+        .unwrap_or(line);
+    let mut out = String::new();
+    for (part, content) in wrap_source(line.trim_end_matches('\r'), content_width)
+        .iter()
+        .enumerate()
+    {
+        let number = if part == 0 {
+            number.to_string()
+        } else {
+            String::new()
+        };
+        if color {
+            out.push_str("\x1b[2m");
+        }
+        out.push_str(&format!("{number:>digits$} │ "));
+        if color {
+            out.push_str("\x1b[0m");
+        }
+        out.push_str(content);
+        if color {
+            out.push_str("\x1b[0m");
+        }
         out.push('\n');
     }
     out

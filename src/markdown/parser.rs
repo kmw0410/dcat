@@ -9,7 +9,7 @@ pub fn parse(source: &str) -> Vec<Node<'_>> {
     let mut roots = Vec::new();
     for event in Parser::new_ext(
         source,
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS,
     ) {
         let node = match event {
             Event::Start(tag) => {

@@ -21,12 +21,25 @@ impl Renderer<'_> {
                 Node::Leaf(Event::Code(t)) => out.push_str(&self.styled(t, "\x1b[33m")),
                 Node::Leaf(Event::SoftBreak) => out.push(' '),
                 Node::Leaf(Event::HardBreak) => out.push('\n'),
+                Node::Leaf(Event::TaskListMarker(done)) => {
+                    out.push_str(if *done { "☑ " } else { "☐ " })
+                }
                 Node::Container(tag, children) => {
                     let text = self.inline(children);
                     match tag {
                         Tag::Strong => out.push_str(&self.styled(&text, "\x1b[1m")),
                         Tag::Emphasis => out.push_str(&self.styled(&text, "\x1b[3m")),
-                        Tag::Link { dest_url, .. } => out.push_str(&format!("{text} ({dest_url})")),
+                        Tag::Link { dest_url, .. } => {
+                            if text == dest_url.as_ref() {
+                                out.push_str(&self.styled(&text, "\x1b[4;34m"));
+                            } else {
+                                out.push_str(&format!(
+                                    "{} ({dest_url})",
+                                    self.styled(&text, "\x1b[4;34m")
+                                ));
+                            }
+                        }
+                        Tag::Strikethrough => out.push_str(&self.styled(&text, "\x1b[9m")),
                         Tag::Image { dest_url, .. } => out.push_str(&crate::images::render(
                             &self.base.join(dest_url.as_ref()),
                             &text,

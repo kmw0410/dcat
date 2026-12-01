@@ -9,6 +9,7 @@ dcat은 다음과 같은 기능을 제공합니다.
 - Markdown 파일 렌더링
 - 파일 구문 강조
 - 이미지 출력 **(지원하는 터미널에서만 사용 가능)**
+- 렌더링된 Markdown의 체크박스 목록, 취소선, 링크 표시
 - 플래그 및 옵션 지원
 
 <details>
@@ -35,6 +36,8 @@ dcat YOUR_DOCUMENTS.md --render # 렌더링 후 표시 (일회성 플래그)
 # 코드
 dcat main.rs
 dcat --language python main.py # 언어 지정
+dcat --list-languages # 지원하는 문법 이름과 확장자 확인
+dcat main.rs lib.rs # 여러 파일을 순서대로 출력
 
 # 색상 표시 끄기
 dcat main.css --no-color
@@ -42,6 +45,8 @@ dcat main.css --no-color
 # 파이프 조합
 cat index.html | dcat
 ```
+
+이미지 파일은 직접 열 수 없습니다. Markdown에서 참조한 이미지는 터미널이 이미지 프로토콜을 지원하면 표시됩니다. 소스 파일과 일반 stdin 입력은 들어오는 대로 출력하며, Markdown 렌더링은 문서 전체를 읽은 뒤 처리합니다.
 
 ## 설정
 `dcat configure`에서 방향키와 Enter 키로 렌더링 여부, 이미지 프로토콜, 줄번호, 파일명 표시 여부를 변경할 수 있습니다. 설정 파일은 `$XDG_CONFIG_HOME/dcat/config.toml`에 저장됩니다. `XDG_CONFIG_HOME`이 설정되지 않은 경우 `~/.config/dcat/config.toml`에 저장됩니다.
