@@ -22,9 +22,16 @@ pub fn run(config: &mut Config) -> Result<(), Box<dyn std::error::Error>> {
     let mut out = io::stdout();
     execute!(out, cursor::Hide)?;
     let mut selected = 0;
+    let mut drawn = 0u16;
+    let mut status = String::new();
     loop {
-        let width = terminal::size()?.0 as usize;
-        let lines = [
+        let (columns, rows) = terminal::size()?;
+        let width = columns as usize;
+        if drawn > 1 {
+            execute!(out, cursor::MoveUp((drawn - 1).min(rows.saturating_sub(1))))?;
+        }
+        execute!(out, cursor::MoveToColumn(0))?;
+        let mut lines = vec![
             "dcat configuration".to_owned(),
             String::new(),
             format!(
@@ -59,20 +66,32 @@ pub fn run(config: &mut Config) -> Result<(), Box<dyn std::error::Error>> {
                     "OFF"
                 }
             ),
-            String::new(),
+            status.clone(),
             "↑/↓ Navigate  ←/→ Change  Enter Select  Esc/q Quit".to_owned(),
         ];
-        for line in lines {
-            execute!(out, terminal::Clear(ClearType::CurrentLine))?;
-            write!(
-                out,
-                "{}\r\n",
-                line.chars()
-                    .take(width.saturating_sub(1))
-                    .collect::<String>()
-            )?;
+        if rows < 8 {
+            let item = lines[2 + selected].clone();
+            lines = vec![item];
+            if rows > 1 {
+                lines.push(status.clone());
+            }
+            if rows > 2 {
+                lines.push("↑/↓ Move ←/→ Change q Quit".into());
+            }
         }
-        execute!(out, cursor::MoveUp(8))?;
+        let visible = lines
+            .len()
+            .max(usize::from(drawn.min(rows)))
+            .min(rows.max(1) as usize);
+        lines.resize(visible, String::new());
+        drawn = visible as u16;
+        for (index, line) in lines.into_iter().take(drawn as usize).enumerate() {
+            execute!(out, terminal::Clear(ClearType::CurrentLine))?;
+            write!(out, "{}", clip(&line, width.saturating_sub(1)))?;
+            if index + 1 < drawn as usize {
+                write!(out, "\r\n")?;
+            }
+        }
         out.flush()?;
         match event::read()? {
             Event::Key(k) if k.kind != KeyEventKind::Release => match k.code {
@@ -81,6 +100,12 @@ pub fn run(config: &mut Config) -> Result<(), Box<dyn std::error::Error>> {
                 KeyCode::Up => selected = (selected + 3) % 4,
                 KeyCode::Down => selected = (selected + 1) % 4,
                 KeyCode::Left | KeyCode::Right | KeyCode::Enter => {
+                    let previous = (
+                        config.rendering.enabled,
+                        config.rendering.image_protocol,
+                        config.display.line_numbers,
+                        config.display.file_name,
+                    );
                     if selected == 0 {
                         config.rendering.enabled = !config.rendering.enabled;
                     } else if selected == 2 {
@@ -102,7 +127,18 @@ pub fn run(config: &mut Config) -> Result<(), Box<dyn std::error::Error>> {
                         let step = if k.code == KeyCode::Left { 4 } else { 1 };
                         config.rendering.image_protocol = values[(index + step) % 5];
                     }
-                    config.save()?;
+                    match config.save() {
+                        Ok(()) => status = "Saved".into(),
+                        Err(error) => {
+                            (
+                                config.rendering.enabled,
+                                config.rendering.image_protocol,
+                                config.display.line_numbers,
+                                config.display.file_name,
+                            ) = previous;
+                            status = format!("Save failed: {error}");
+                        }
+                    }
                 }
                 _ => {}
             },
@@ -110,6 +146,28 @@ pub fn run(config: &mut Config) -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
     }
-    execute!(out, cursor::MoveDown(8))?;
+    write!(out, "\r\n")?;
     Ok(())
+}
+
+fn clip(text: &str, width: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    let mut used = 0;
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take_while(|c| {
+            used += c.width().unwrap_or(0);
+            used <= width
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn clipping_respects_terminal_cells() {
+        assert_eq!(super::clip("가나다", 3), "가");
+        assert_eq!(super::clip("abc", 0), "");
+        assert_eq!(super::clip("a\nb", 3), "a b");
+    }
 }

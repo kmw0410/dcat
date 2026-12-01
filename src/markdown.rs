@@ -1,6 +1,6 @@
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Tag, TagEnd};
+use pulldown_cmark::HeadingLevel;
 use std::path::Path;
-use unicode_width::UnicodeWidthStr;
+mod layout;
 mod parser;
 fn heading_style(level: HeadingLevel) -> &'static str {
     match level {
@@ -12,12 +12,6 @@ fn heading_style(level: HeadingLevel) -> &'static str {
         HeadingLevel::H6 => "\x1b[2;3m",
     }
 }
-pub fn parse(source: &str) -> Vec<Event<'_>> {
-    parser::parse(source)
-        .into_iter()
-        .flat_map(parser::Node::events)
-        .collect()
-}
 pub fn render(
     source: &str,
     color: bool,
@@ -26,175 +20,56 @@ pub fn render(
     protocol: crate::config::Protocol,
     images: bool,
 ) -> String {
-    let mut output = String::new();
-    let mut lists: Vec<Option<u64>> = Vec::new();
-    let mut code: Option<(String, String)> = None;
-    let mut links = Vec::new();
-    let mut image: Option<(String, String)> = None;
-    let mut heading = None;
-    let mut heading_width = 0;
-    for event in parse(source) {
-        if let Some((_, text)) = image.as_mut() {
-            if let Event::Text(t) = &event {
-                text.push_str(t);
-                continue;
-            }
-        }
-        match event {
-            Event::Start(Tag::CodeBlock(kind)) => {
-                code = Some((
-                    match kind {
-                        CodeBlockKind::Fenced(l) => {
-                            l.split_whitespace().next().unwrap_or("").to_owned()
-                        }
-                        _ => String::new(),
-                    },
-                    String::new(),
-                ))
-            }
-            Event::End(TagEnd::CodeBlock) => {
-                if let Some((lang, text)) = code.take() {
-                    output.push_str(&crate::highlight::render(&text, &lang, color));
-                    output.push('\n');
-                }
-            }
-            Event::Text(t) => {
-                if heading.is_some() {
-                    heading_width += UnicodeWidthStr::width(t.as_ref());
-                }
-                if let Some((_, text)) = code.as_mut() {
-                    text.push_str(&t);
-                } else {
-                    output.push_str(&t);
-                }
-            }
-            Event::Start(Tag::Heading { level, .. }) => {
-                heading = Some(level);
-                heading_width = 0;
-                output.push('\n');
-                if color {
-                    output.push_str(heading_style(level));
-                }
-            }
-            Event::End(TagEnd::Heading(level)) => {
-                if color {
-                    output.push_str("\x1b[0m");
-                }
-                output.push('\n');
-                if matches!(level, HeadingLevel::H1 | HeadingLevel::H2) {
-                    output.push_str(
-                        &if level == HeadingLevel::H1 {
-                            "═"
-                        } else {
-                            "─"
-                        }
-                        .repeat(heading_width.min(width).max(1)),
-                    );
-                    output.push('\n');
-                }
-                output.push('\n');
-                heading = None;
-            }
-            Event::Start(Tag::Strong) => {
-                if color {
-                    output.push_str("\x1b[1m");
-                }
-            }
-            Event::Start(Tag::Emphasis) => {
-                if color {
-                    output.push_str("\x1b[3m");
-                }
-            }
-            Event::End(TagEnd::Strong | TagEnd::Emphasis) => {
-                if color {
-                    output.push_str("\x1b[0m");
-                    if let Some(level) = heading {
-                        output.push_str(heading_style(level));
-                    }
-                }
-            }
-            Event::Code(t) => {
-                if heading.is_some() {
-                    heading_width += UnicodeWidthStr::width(t.as_ref());
-                }
-                if color {
-                    output.push_str("\x1b[33m");
-                }
-                output.push_str(&t);
-                if color {
-                    output.push_str("\x1b[0m");
-                    if let Some(level) = heading {
-                        output.push_str(heading_style(level));
-                    }
-                }
-            }
-            Event::Start(Tag::List(n)) => lists.push(n),
-            Event::End(TagEnd::List(_)) => {
-                lists.pop();
-                output.push('\n');
-            }
-            Event::Start(Tag::Item) => {
-                output.push('\n');
-                output.push_str(&"  ".repeat(lists.len().saturating_sub(1)));
-                match lists.last_mut() {
-                    Some(Some(n)) => {
-                        output.push_str(&format!("{n}. "));
-                        *n += 1;
-                    }
-                    _ => output.push_str("• "),
-                }
-            }
-            Event::Start(Tag::BlockQuote(_)) => output.push_str("│ "),
-            Event::Start(Tag::Link { dest_url, .. }) => links.push(dest_url.to_string()),
-            Event::End(TagEnd::Link) => {
-                if let Some(url) = links.pop() {
-                    output.push_str(&format!(" ({url})"));
-                }
-            }
-            Event::Start(Tag::Image { dest_url, .. }) => {
-                image = Some((dest_url.to_string(), String::new()))
-            }
-            Event::End(TagEnd::Image) => {
-                if let Some((url, alt)) = image.take() {
-                    output.push_str(&crate::images::render(
-                        &base.join(&url),
-                        &alt,
-                        protocol,
-                        images,
-                    ));
-                }
-            }
-            Event::End(TagEnd::Paragraph | TagEnd::BlockQuote(_)) => output.push_str("\n\n"),
-            Event::End(TagEnd::TableCell) => output.push_str(" │ "),
-            Event::End(TagEnd::TableHead | TagEnd::TableRow) => output.push('\n'),
-            Event::Rule => {
-                output.push_str(&"─".repeat(width.min(80)));
-                output.push('\n');
-            }
-            Event::SoftBreak => output.push(' '),
-            Event::HardBreak => output.push('\n'),
-            Event::Html(t) | Event::InlineHtml(t) => output.push_str(&t),
-            _ => {}
-        }
+    layout::Renderer {
+        color,
+        width: width.max(1),
+        base,
+        protocol,
+        images,
     }
-    output
-        .lines()
-        .map(|line| {
-            if line.contains("\x1b_G") || line.contains("\x1bP") || line.contains("\x1b]") {
-                line.to_owned()
-            } else {
-                textwrap::fill(line, width.max(1))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        + "\n"
+    .blocks(&parser::parse(source), "")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::Protocol;
+    fn plain(source: &str, width: usize) -> String {
+        render(source, false, width, Path::new("."), Protocol::None, false)
+    }
+    #[test]
+    fn code_preserves_tabs_spaces_and_long_lines() {
+        let code = "\tlet    x = 12345678901234567890;\n\n    indented\n";
+        assert!(plain(&format!("```rust\n{code}```"), 10).contains(code));
+    }
+    #[test]
+    fn nested_lists_and_quotes_keep_continuation_prefixes() {
+        let result = plain(
+            "> - one **two** three four five six\n>   - nested words continue here",
+            18,
+        );
+        assert!(result.contains("│ • one two"));
+        assert!(result.contains("│   • nested"));
+        for line in result.lines().filter(|l| !l.trim().is_empty()) {
+            assert!(line.starts_with("│ "));
+            assert!(unicode_width::UnicodeWidthStr::width(line) <= 18, "{line}");
+        }
+    }
+    #[test]
+    fn tables_align_and_fit_terminal() {
+        let result = plain(
+            "| Name | Count |\n| :--- | ---: |\n| 가나다 | 1 |\n| Long name here | 200 |",
+            24,
+        );
+        assert!(result.contains('┼'));
+        let lines: Vec<_> = result.lines().filter(|l| !l.is_empty()).collect();
+        let widths: Vec<_> = lines
+            .iter()
+            .map(|l| unicode_width::UnicodeWidthStr::width(*l))
+            .collect();
+        assert!(widths.iter().all(|w| *w == widths[0] && *w <= 24));
+        assert!(result.contains("   1 │"));
+    }
     #[test]
     fn heading_levels_have_distinct_styles_and_block_spacing() {
         let text = "# One\n## Two\n### Three\n#### Four\n##### Five\n###### Six\n\nBody";

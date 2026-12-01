@@ -11,7 +11,7 @@ pub fn render(source: &str, language: &str, color: bool) -> String {
     }
     static SYNTAX: OnceLock<SyntaxSet> = OnceLock::new();
     static THEMES: OnceLock<ThemeSet> = OnceLock::new();
-    let set = SYNTAX.get_or_init(SyntaxSet::load_defaults_newlines);
+    let set = SYNTAX.get_or_init(two_face::syntax::extra_newlines);
     let themes = THEMES.get_or_init(ThemeSet::load_defaults);
     let syntax = set
         .find_syntax_by_token(language)
@@ -27,4 +27,15 @@ pub fn render(source: &str, language: &str, color: bool) -> String {
     }
     result.push_str("\x1b[0m");
     result
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bundled_languages_include_requested_syntaxes() {
+        let set = two_face::syntax::extra_newlines();
+        for language in ["toml", "ts", "tsx", "nix", "Dockerfile"] {
+            assert!(set.find_syntax_by_token(language).is_some(), "{language}");
+        }
+    }
 }

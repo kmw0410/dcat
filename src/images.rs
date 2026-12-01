@@ -29,7 +29,8 @@ pub fn render(path: &Path, alt: &str, protocol: Protocol, enabled: bool) -> Stri
     let Ok(img) = image::open(path) else {
         return fallback();
     };
-    let img = img.thumbnail(800, 600);
+    let (max_width, max_height) = image_bounds();
+    let img = img.thumbnail(max_width, max_height);
     if protocol == Protocol::Sixel {
         let rgb = img.to_rgb8();
         let mut s = format!("\x1bPq\"1;1;{};{}", rgb.width(), rgb.height());
@@ -93,9 +94,40 @@ pub fn render(path: &Path, alt: &str, protocol: Protocol, enabled: bool) -> Stri
     }
 }
 
+fn image_bounds() -> (u32, u32) {
+    if let Ok(size) = crossterm::terminal::window_size() {
+        return bounds(size.columns, size.rows, size.width, size.height);
+    }
+    let (columns, rows) = crossterm::terminal::size().unwrap_or((80, 24));
+    bounds(columns, rows, 0, 0)
+}
+
+fn bounds(columns: u16, rows: u16, pixel_width: u16, pixel_height: u16) -> (u32, u32) {
+    let width = if pixel_width > 0 {
+        u32::from(pixel_width)
+    } else {
+        u32::from(columns.max(1)) * 8
+    };
+    let height = if pixel_height > 0 {
+        u32::from(pixel_height)
+    } else {
+        u32::from(rows.max(1)) * 16
+    };
+    (
+        width.saturating_sub(16).clamp(1, 4096),
+        height.saturating_sub(32).clamp(1, 4096),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn image_size_tracks_terminal_and_handles_missing_pixels() {
+        assert_eq!(bounds(80, 24, 800, 480), (784, 448));
+        assert_eq!(bounds(40, 10, 0, 0), (304, 128));
+        assert_eq!(bounds(0, 0, 0, 0), (1, 1));
+    }
     #[test]
     fn redirected_output_disables_protocols() {
         for p in [

@@ -59,7 +59,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let lang = args
             .language
             .as_deref()
-            .or_else(|| path.extension().and_then(|e| e.to_str()))
+            .or_else(|| {
+                let name = path.file_name()?.to_str()?;
+                if name == "Dockerfile"
+                    || name.starts_with("Dockerfile.")
+                    || name == "Containerfile"
+                {
+                    Some("Dockerfile")
+                } else if name == "Makefile" {
+                    Some("Makefile")
+                } else {
+                    path.extension().and_then(|e| e.to_str())
+                }
+            })
             .unwrap_or("");
         let md = matches!(
             lang.to_ascii_lowercase().as_str(),

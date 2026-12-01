@@ -1,20 +1,8 @@
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag};
+#[derive(Clone)]
 pub enum Node<'a> {
-    Container(Tag<'a>, Vec<Node<'a>>, TagEnd),
+    Container(Tag<'a>, Vec<Node<'a>>),
     Leaf(Event<'a>),
-}
-impl<'a> Node<'a> {
-    pub fn events(self) -> Vec<Event<'a>> {
-        match self {
-            Self::Leaf(event) => vec![event],
-            Self::Container(start, children, end) => {
-                let mut events = vec![Event::Start(start)];
-                events.extend(children.into_iter().flat_map(Self::events));
-                events.push(Event::End(end));
-                events
-            }
-        }
-    }
 }
 pub fn parse(source: &str) -> Vec<Node<'_>> {
     let mut stack: Vec<(Tag<'_>, Vec<Node<'_>>)> = Vec::new();
@@ -28,9 +16,9 @@ pub fn parse(source: &str) -> Vec<Node<'_>> {
                 stack.push((tag, Vec::new()));
                 continue;
             }
-            Event::End(end) => {
+            Event::End(_) => {
                 if let Some((start, children)) = stack.pop() {
-                    Node::Container(start, children, end)
+                    Node::Container(start, children)
                 } else {
                     continue;
                 }
