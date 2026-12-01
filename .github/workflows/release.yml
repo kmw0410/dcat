@@ -104,11 +104,45 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: dcat-*
           path: dist
           merge-multiple: true
+      - name: Generate changelog and SHA-256 checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          PREVIOUS_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "${TAG}^" 2>/dev/null || true)"
+          if [ -n "$PREVIOUS_TAG" ]; then
+            RANGE="${PREVIOUS_TAG}..${TAG}"
+          else
+            RANGE="$TAG"
+          fi
+          (
+            cd dist
+            sha256sum dcat-* > SHA256SUMS
+          )
+          # Markdown backticks below are literal, not shell substitutions.
+          # shellcheck disable=SC2016
+          {
+            printf '## Changelog\n\n'
+            git log "$RANGE" --no-merges --format='- %s (%h)'
+            printf '\n## Downloads\n\n'
+            printf 'Standalone Linux binaries; no archive extraction required.\n\n'
+            printf '| Architecture | Binary |\n| --- | --- |\n'
+            printf '| x86_64 | `dcat-x86_64-unknown-linux-musl` |\n'
+            printf '| x86 (32-bit) | `dcat-i686-unknown-linux-musl` |\n'
+            printf '| ARM64 | `dcat-aarch64-unknown-linux-musl` |\n'
+            printf '| ARMv7 hard-float | `dcat-armv7-unknown-linux-musleabihf` |\n'
+            printf '\n## SHA-256\n\n```text\n'
+            cat dist/SHA256SUMS
+            printf '```\n\nDownload `SHA256SUMS` alongside the binaries and verify with:\n\n```sh\nsha256sum --check --ignore-missing SHA256SUMS\n```\n'
+          } > release-notes.md
       - name: Publish regular GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,10 +150,11 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/dcat-* --clobber
+            gh release upload "$TAG" dist/dcat-* dist/SHA256SUMS --clobber
           else
-            gh release create "$TAG" dist/dcat-* --verify-tag --draft \
-              --title "dcat $TAG" --generate-notes
+            gh release create "$TAG" dist/dcat-* dist/SHA256SUMS --verify-tag --draft \
+              --title "dcat $TAG" --notes-file release-notes.md
           fi
-          gh release edit "$TAG" --title "dcat $TAG" --draft=false --prerelease=false --latest
+          gh release edit "$TAG" --title "dcat $TAG" --notes-file release-notes.md \
+            --draft=false --prerelease=false --latest
 

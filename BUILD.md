@@ -67,7 +67,7 @@ nix shell nixpkgs#actionlint --command actionlint .github/workflows/validate.yml
 | Linux ARM64 | `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | Native musl |
 | Linux ARMv7 hard-float | `armv7-unknown-linux-musleabihf` | `ubuntu-24.04` | cross |
 
-The 32-bit targets are built using Docker-based `cross` 0.2.5. Each output is checked for static linking. Release assets are uncompressed executables named `dcat-<target>`. GitHub's automatically generated source archive links are listed separately.
+The 32-bit targets are built using Docker-based `cross` 0.2.5. Each output is checked for static linking. Release assets are uncompressed executables named `dcat-<target>` and a `SHA256SUMS` checksum file. The release body includes a changelog since the previous reachable version tag (all commits for the first release), a download table, and SHA-256 checksums. Rerunning publication also updates an existing release body. GitHub's automatically generated source archive links are listed separately.
 
 ### Publishing a version
 
