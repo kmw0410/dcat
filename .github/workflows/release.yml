@@ -2,14 +2,14 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-main
   cancel-in-progress: false
 
 jobs:
@@ -18,25 +18,25 @@ jobs:
 
   version:
     needs: validate
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Verify release version
-        env:
-          TAG: ${{ github.ref_name }}
+        id: version
         run: |
           python3 - <<'PY'
           import os, re, tomllib
-          tag = os.environ['TAG']
-          if not re.fullmatch(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', tag):
-              raise SystemExit('Release tags must use vMAJOR.MINOR.PATCH, e.g. v0.1.0')
           with open('Cargo.toml', 'rb') as file:
               version = tomllib.load(file)['package']['version']
-          if tag != f'v{version}':
-              raise SystemExit(f'Tag {tag} does not match Cargo.toml version {version}')
+          if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
+              raise SystemExit('Cargo version must use MAJOR.MINOR.PATCH')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'tag=v{version}\n')
           PY
   build:
     needs: version
@@ -96,7 +96,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -112,16 +112,16 @@ jobs:
           merge-multiple: true
       - name: Generate changelog and SHA-256 checksums
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
-          PREVIOUS_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "${TAG}^" 2>/dev/null || true)"
+          PREVIOUS_TAG="$(git tag --merged HEAD --sort=-version:refname | awk -v tag="$TAG" '$0 ~ /^v[0-9]+[.][0-9]+[.][0-9]+$/ && $0 != tag && !found { print; found=1 }')"
           if [ -n "$PREVIOUS_TAG" ]; then
-            RANGE="${PREVIOUS_TAG}..${TAG}"
+            RANGE="${PREVIOUS_TAG}..HEAD"
           else
-            RANGE="$TAG"
+            RANGE=HEAD
           fi
           (
             cd dist
@@ -131,6 +131,7 @@ jobs:
           # shellcheck disable=SC2016
           {
             printf '## Changelog\n\n'
+            printf 'Built from commit `%s`.\n\n' "$GITHUB_SHA"
             git log "$RANGE" --no-merges --format='- %s (%h)'
             printf '\n## Downloads\n\n'
             printf 'Standalone Linux binaries; no archive extraction required.\n\n'
@@ -147,12 +148,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/dcat-* dist/SHA256SUMS --clobber
           else
-            gh release create "$TAG" dist/dcat-* dist/SHA256SUMS --verify-tag --draft \
+            gh release create "$TAG" dist/dcat-* dist/SHA256SUMS --target "$GITHUB_SHA" --draft \
               --title "dcat $TAG" --notes-file release-notes.md
           fi
           gh release edit "$TAG" --title "dcat $TAG" --notes-file release-notes.md \

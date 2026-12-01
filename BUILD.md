@@ -56,9 +56,9 @@ nix shell nixpkgs#actionlint --command actionlint .github/workflows/validate.yml
 
 ## GitHub Actions releases
 
-[validate.yml](.github/workflows/validate.yml) supports pull requests, pushes to `main`, manual runs, and calls from other workflows. It runs the four validation commands above using stable Rust.
+[validate.yml](.github/workflows/validate.yml) supports pull requests, manual runs, and calls from other workflows. It runs the four validation commands above using stable Rust.
 
-[release.yml](.github/workflows/release.yml) runs when a `v*` tag is pushed. It performs validation, checks the version, builds each architecture, and publishes a regular release, in that order. All builds must succeed before publication. Every job uses a standard GitHub-hosted runner.
+[release.yml](.github/workflows/release.yml) runs on every push to `main`, or manually on `main`. It calls validation, reads the Cargo version, builds each architecture, and publishes a regular release, in that order. All builds must succeed before publication. Every job uses a standard GitHub-hosted runner.
 
 | Platform | Rust target | Runner | Build method |
 | --- | --- | --- | --- |
@@ -71,14 +71,13 @@ The 32-bit targets are built using Docker-based `cross` 0.2.5. Each output is ch
 
 ### Publishing a version
 
-Update the package version in `Cargo.toml` and update `Cargo.lock`, then commit the changes. Tags must follow `vMAJOR.MINOR.PATCH` and exactly match the Cargo version. For example, run the following on the commit containing version `0.1.0`:
+Push changes to `main`; no manual tag push is required. The workflow derives `vMAJOR.MINOR.PATCH` from `Cargo.toml` and creates the tag when creating a new release. To publish a new version, update `Cargo.toml` and `Cargo.lock` before committing:
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+git push origin main
 ```
 
-The release title follows the format **dcat v0.1.0**. It is published as a regular release, not a draft or prerelease. For manual runs, select a version tag; runs on branches skip the release jobs. Publication uses the workflow's `GITHUB_TOKEN` with `contents: write` permission on the release job.
+The release title follows the format **dcat v0.1.0**. It is published as a regular release, not a draft or prerelease. Pushes with the same Cargo version update the existing release assets and notes without moving its Git tag; the notes identify the actual build commit. Bump the Cargo version for a distinct release with a matching source tag. Manual runs must select `main`. Publication uses the workflow's `GITHUB_TOKEN` with `contents: write` permission on the release job.
 
 ### Using a release binary
 
