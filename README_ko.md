@@ -1,0 +1,40 @@
+[English](./README.md)
+
+# dcat
+Rust로 제작된 Linux용 터미널 마크다운·문서 뷰어
+
+## 기능
+dcat은 다음과 같은 기능을 제공합니다.
+
+- Markdown 파일 렌더링
+- 파일 구문 강조 (Rust, Python, C, C++, C#, Java, Go, JavaScript, Ruby, PHP, Lua, Scala, Haskell, HTML, CSS, JSON, YAML, XML, SQL, Markdown, LaTeX, reStructuredText, Bash, Makefile, Diff 등)
+- 이미지 출력 **(지원하는 터미널에서만 사용 가능)**
+- 플래그 및 옵션 지원
+
+## 빌드 및 설치
+[BUILD.md](./BUILD.md)를 참고하여 빌드 후 설치를 진행하세요. 또는 Releases에 올라와있는 바이너리 파일을 사용해도 됩니다.
+
+**Nix 사용 방법도 해당 문서에 포함되어 있습니다.**
+
+## 사용 방법
+터미널에서 다음과 같이 명령어를 사용하세요. 예시는 Markdown 및 코드 파일을 기준으로 작성했으며, 상황에 따라 적절히 조합하여 사용할 수 있습니다.
+
+```sh
+# Markdown
+dcat YOUR_DOCUMENTS.md
+dcat YOUR_DOCUMENTS.md --source # 렌더링 없이 표시 (일회성 플래그)
+dcat YOUR_DOCUMENTS.md --render # 렌더링 후 표시 (일회성 플래그)
+
+# 코드
+dcat main.rs
+dcat --language python main.py # 언어 지정
+
+# 색상 표시 끄기
+dcat main.css --no-color
+
+# 파이프 조합
+cat index.html | dcat
+```
+
+## 설정
+`dcat configure`에서 방향키와 Enter 키로 렌더링 여부, 이미지 프로토콜, 줄번호, 파일명 표시 여부를 변경할 수 있습니다. 설정 파일은 `$XDG_CONFIG_HOME/dcat/config.toml`에 저장됩니다. `XDG_CONFIG_HOME`이 설정되지 않은 경우 `~/.config/dcat/config.toml`에 저장됩니다.

@@ -1,0 +1,194 @@
+use std::path::Path;
+use unicode_width::UnicodeWidthChar;
+
+// SGR sequences occupy no cells; wrap by terminal cells rather than bytes.
+fn wrap_source(line: &str, width: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    let mut cells = 0;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            let current = lines.last_mut().unwrap();
+            current.push(c);
+            current.push(chars.next().unwrap());
+            for part in chars.by_ref() {
+                current.push(part);
+                if ('@'..='~').contains(&part) {
+                    break;
+                }
+            }
+            continue;
+        }
+        let token = if c == '\t' {
+            " ".repeat(4 - cells % 4)
+        } else {
+            c.to_string()
+        };
+        for ch in token.chars() {
+            let size = ch.width().unwrap_or(0);
+            if cells > 0 && cells + size > width {
+                lines.push(String::new());
+                cells = 0;
+            }
+            lines.last_mut().unwrap().push(ch);
+            cells += size;
+        }
+    }
+    lines
+}
+
+pub fn source(
+    text: &str,
+    line_count: usize,
+    path: &Path,
+    color: bool,
+    display: &crate::config::Display,
+    width: usize,
+) -> String {
+    if !display.line_numbers && !display.file_name {
+        return text.to_owned();
+    }
+    let label: String = path
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_control() { '�' } else { c })
+        .collect();
+    let digits = line_count.max(1).to_string().len().max(3);
+    let dim = if color { "\x1b[2m" } else { "" };
+    let reset = if color { "\x1b[0m" } else { "" };
+    let mut out = String::new();
+    if display.file_name {
+        if display.line_numbers {
+            out.push_str(&format!(
+                "{dim}{:digits$} │ {label}\n{}┼{}{reset}\n",
+                "",
+                "─".repeat(digits + 1),
+                "─".repeat(width.saturating_sub(digits + 2))
+            ));
+        } else {
+            out.push_str(&format!("{dim}{label}\n{}{reset}\n", "─".repeat(width)));
+        }
+    }
+    // The trailing ANSI reset is not a source line.
+    let body = if color {
+        text.strip_suffix("\x1b[0m").unwrap_or(text)
+    } else {
+        text
+    };
+    for (index, line) in body.split_inclusive('\n').enumerate() {
+        if display.line_numbers {
+            let content_width = width.saturating_sub(digits + 3).max(1);
+            let line = line.strip_suffix('\n').unwrap_or(line);
+            for (part, content) in wrap_source(line.trim_end_matches('\r'), content_width)
+                .iter()
+                .enumerate()
+            {
+                // Avoid SGR resets here so a wrapped highlighted span keeps its style.
+                let number = if part == 0 {
+                    (index + 1).to_string()
+                } else {
+                    String::new()
+                };
+                out.push_str(&format!("{number:>digits$} │ {content}\n"));
+            }
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.push_str(reset);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wrapped_lines_keep_the_gutter() {
+        let display = crate::config::Display {
+            line_numbers: true,
+            file_name: false,
+        };
+        assert_eq!(
+            source(
+                "abcdefghij\nnext",
+                2,
+                Path::new("test"),
+                false,
+                &display,
+                12
+            ),
+            "  1 │ abcdef\n    │ ghij\n  2 │ next\n"
+        );
+    }
+    #[test]
+    fn wrapping_counts_wide_characters_and_ignores_ansi() {
+        assert_eq!(
+            wrap_source("\x1b[31m가나다\x1b[0m", 4),
+            vec!["\x1b[31m가나", "다\x1b[0m"]
+        );
+        assert_eq!(wrap_source("a\tb", 4), vec!["a   ", "b"]);
+    }
+    #[test]
+    fn independent_display_options() {
+        let mut display = crate::config::Display {
+            line_numbers: false,
+            file_name: false,
+        };
+        assert_eq!(
+            source("abc", 1, Path::new("test"), false, &display, 12),
+            "abc"
+        );
+        display.line_numbers = true;
+        assert_eq!(
+            source("abc", 1, Path::new("test"), false, &display, 12),
+            "  1 │ abc\n"
+        );
+        display.line_numbers = false;
+        display.file_name = true;
+        let result = source("abc", 1, Path::new("test"), false, &display, 12);
+        assert!(result.starts_with("test\n"));
+        assert!(!result.contains('│'));
+    }
+    #[test]
+    fn numbers_blank_lines_and_final_line() {
+        assert_eq!(
+            source(
+                "a\n\nb",
+                3,
+                Path::new("file.rs"),
+                false,
+                &Default::default(),
+                12
+            ),
+            "    │ file.rs\n────┼───────\n  1 │ a\n  2 │ \n  3 │ b\n"
+        );
+    }
+    #[test]
+    fn aligns_double_digit_numbers() {
+        let result = source(
+            &"x\n".repeat(10),
+            10,
+            Path::new("test"),
+            false,
+            &Default::default(),
+            80,
+        );
+        assert!(result.contains(" 1 │ x\n"));
+        assert!(result.contains("10 │ x\n"));
+    }
+    #[test]
+    fn reset_is_not_an_extra_line() {
+        let result = source(
+            "a\n\x1b[0m",
+            1,
+            Path::new("test"),
+            true,
+            &Default::default(),
+            80,
+        );
+        assert!(!result.contains("2 │"));
+    }
+}

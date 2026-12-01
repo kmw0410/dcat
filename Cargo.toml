@@ -1,0 +1,18 @@
+[package]
+name = "dcat"
+version = "0.1.0"
+edition = "2021"
+description = "Immediate terminal document viewer"
+license = "MIT"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+crossterm = "0.28"
+syntect = "5"
+pulldown-cmark = "0.13"
+textwrap = "0.16"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+base64 = "0.22"
+unicode-width = "0.2"
