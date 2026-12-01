@@ -1,6 +1,17 @@
-use pulldown_cmark::{CodeBlockKind, Event, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Tag, TagEnd};
 use std::path::Path;
+use unicode_width::UnicodeWidthStr;
 mod parser;
+fn heading_style(level: HeadingLevel) -> &'static str {
+    match level {
+        HeadingLevel::H1 => "\x1b[1;36m",
+        HeadingLevel::H2 => "\x1b[1;34m",
+        HeadingLevel::H3 => "\x1b[1;35m",
+        HeadingLevel::H4 => "\x1b[1m",
+        HeadingLevel::H5 => "\x1b[3;36m",
+        HeadingLevel::H6 => "\x1b[2;3m",
+    }
+}
 pub fn parse(source: &str) -> Vec<Event<'_>> {
     parser::parse(source)
         .into_iter()
@@ -20,6 +31,8 @@ pub fn render(
     let mut code: Option<(String, String)> = None;
     let mut links = Vec::new();
     let mut image: Option<(String, String)> = None;
+    let mut heading = None;
+    let mut heading_width = 0;
     for event in parse(source) {
         if let Some((_, text)) = image.as_mut() {
             if let Event::Text(t) = &event {
@@ -46,17 +59,41 @@ pub fn render(
                 }
             }
             Event::Text(t) => {
+                if heading.is_some() {
+                    heading_width += UnicodeWidthStr::width(t.as_ref());
+                }
                 if let Some((_, text)) = code.as_mut() {
                     text.push_str(&t);
                 } else {
                     output.push_str(&t);
                 }
             }
-            Event::Start(Tag::Heading { .. }) => {
+            Event::Start(Tag::Heading { level, .. }) => {
+                heading = Some(level);
+                heading_width = 0;
                 output.push('\n');
                 if color {
-                    output.push_str("\x1b[1;36m");
+                    output.push_str(heading_style(level));
                 }
+            }
+            Event::End(TagEnd::Heading(level)) => {
+                if color {
+                    output.push_str("\x1b[0m");
+                }
+                output.push('\n');
+                if matches!(level, HeadingLevel::H1 | HeadingLevel::H2) {
+                    output.push_str(
+                        &if level == HeadingLevel::H1 {
+                            "═"
+                        } else {
+                            "─"
+                        }
+                        .repeat(heading_width.min(width).max(1)),
+                    );
+                    output.push('\n');
+                }
+                output.push('\n');
+                heading = None;
             }
             Event::Start(Tag::Strong) => {
                 if color {
@@ -68,18 +105,27 @@ pub fn render(
                     output.push_str("\x1b[3m");
                 }
             }
-            Event::End(TagEnd::Strong | TagEnd::Emphasis | TagEnd::Heading(_)) => {
+            Event::End(TagEnd::Strong | TagEnd::Emphasis) => {
                 if color {
                     output.push_str("\x1b[0m");
+                    if let Some(level) = heading {
+                        output.push_str(heading_style(level));
+                    }
                 }
             }
             Event::Code(t) => {
+                if heading.is_some() {
+                    heading_width += UnicodeWidthStr::width(t.as_ref());
+                }
                 if color {
                     output.push_str("\x1b[33m");
                 }
                 output.push_str(&t);
                 if color {
                     output.push_str("\x1b[0m");
+                    if let Some(level) = heading {
+                        output.push_str(heading_style(level));
+                    }
                 }
             }
             Event::Start(Tag::List(n)) => lists.push(n),
@@ -143,4 +189,41 @@ pub fn render(
         .collect::<Vec<_>>()
         .join("\n")
         + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Protocol;
+    #[test]
+    fn heading_levels_have_distinct_styles_and_block_spacing() {
+        let text = "# One\n## Two\n### Three\n#### Four\n##### Five\n###### Six\n\nBody";
+        let rendered = render(text, true, 80, Path::new("."), Protocol::None, false);
+        for level in [
+            HeadingLevel::H1,
+            HeadingLevel::H2,
+            HeadingLevel::H3,
+            HeadingLevel::H4,
+            HeadingLevel::H5,
+            HeadingLevel::H6,
+        ] {
+            assert!(rendered.contains(heading_style(level)));
+        }
+        let plain = render(text, false, 80, Path::new("."), Protocol::None, false);
+        assert!(plain.contains("One\n═══\n"));
+        assert!(plain.contains("Two\n───\n"));
+        assert!(plain.contains("Six\n\nBody"));
+    }
+    #[test]
+    fn heading_rule_counts_unicode_and_inline_code() {
+        let rendered = render(
+            "# 한글 `code`",
+            false,
+            6,
+            Path::new("."),
+            Protocol::None,
+            false,
+        );
+        assert!(rendered.contains("══════\n"));
+    }
 }
