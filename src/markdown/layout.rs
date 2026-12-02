@@ -1,4 +1,7 @@
-use super::{heading_style, parser::Node};
+use super::{
+    heading_style,
+    parser::{self, Node},
+};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Tag};
 use std::path::Path;
 use unicode_width::UnicodeWidthStr;
@@ -217,6 +220,28 @@ impl Renderer<'_> {
             })
             .collect()
     }
+
+    fn standalone_tasks(&self, nodes: &[Node<'_>], prefix: &str) -> Option<String> {
+        if !matches!(nodes.first(), Some(Node::Leaf(Event::Text(text))) if text.starts_with('[')) {
+            return None;
+        }
+        let mut lines = vec![Vec::new()];
+        for node in nodes {
+            match node {
+                Node::Leaf(Event::SoftBreak | Event::HardBreak) => lines.push(Vec::new()),
+                other => lines.last_mut()?.push(other.clone()),
+            }
+        }
+        if lines.is_empty() || !lines.iter_mut().all(parser::replace_task_prefix) {
+            return None;
+        }
+        let mut out = String::new();
+        for line in lines {
+            out.push_str(&self.paragraph(&self.inline(&line), prefix));
+        }
+        Some(out)
+    }
+
     pub fn blocks(&self, nodes: &[Node<'_>], prefix: &str) -> String {
         let mut out = String::new();
         let mut inline = Vec::new();
@@ -231,7 +256,11 @@ impl Renderer<'_> {
             }
             match node {
                 Node::Container(Tag::Paragraph, children) => {
-                    out.push_str(&self.paragraph(&self.inline(children), prefix));
+                    if let Some(tasks) = self.standalone_tasks(children, prefix) {
+                        out.push_str(&tasks);
+                    } else {
+                        out.push_str(&self.paragraph(&self.inline(children), prefix));
+                    }
                     out.push_str(&format!("{prefix}\n"));
                 }
                 Node::Container(Tag::Heading { level, .. }, children) => {
@@ -302,6 +331,14 @@ impl Renderer<'_> {
         out
     }
     fn table(&self, nodes: &[Node<'_>], alignments: &[Alignment], prefix: &str) -> String {
+        let text_renderer = Renderer {
+            color: self.color,
+            width: self.width,
+            base: self.base,
+            protocol: self.protocol,
+            images: false,
+        };
+        let mut image_output = String::new();
         let rows: Vec<Vec<String>> = nodes
             .iter()
             .filter_map(|n| {
@@ -311,7 +348,11 @@ impl Renderer<'_> {
                             .iter()
                             .filter_map(|c| {
                                 if let Node::Container(Tag::TableCell, content) = c {
-                                    Some(self.inline(content))
+                                    if self.images && self.protocol != crate::config::Protocol::None
+                                    {
+                                        self.table_images(content, &mut image_output);
+                                    }
+                                    Some(text_renderer.inline(content))
                                 } else {
                                     None
                                 }
@@ -330,15 +371,18 @@ impl Renderer<'_> {
         let available = self.width.saturating_sub(prefix.width());
         // Very narrow terminals use stacked cells rather than overflowing a wide table.
         if available < count * 4 + 1 {
-            return rows
-                .iter()
-                .map(|row| {
-                    row.iter()
-                        .map(|cell| self.paragraph(cell, prefix))
-                        .collect::<String>()
-                        + "\n"
-                })
-                .collect();
+            image_output.push_str(
+                &rows
+                    .iter()
+                    .map(|row| {
+                        row.iter()
+                            .map(|cell| self.paragraph(cell, prefix))
+                            .collect::<String>()
+                            + "\n"
+                    })
+                    .collect::<String>(),
+            );
+            return image_output;
         }
         let mut widths = vec![1; count];
         for row in &rows {
@@ -359,7 +403,7 @@ impl Renderer<'_> {
                 .collect::<Vec<_>>()
                 .join("┼")
         );
-        let mut out = String::new();
+        let mut out = image_output;
         for (row_index, row) in rows.iter().enumerate() {
             let wrapped: Vec<Vec<String>> = (0..count)
                 .map(|i| {
@@ -397,6 +441,26 @@ impl Renderer<'_> {
         }
         out.push('\n');
         out
+    }
+
+    fn table_images(&self, nodes: &[Node<'_>], out: &mut String) {
+        for node in nodes {
+            match node {
+                Node::Container(Tag::Image { dest_url, .. }, children) => {
+                    let image = crate::images::render(
+                        &self.base.join(dest_url.as_ref()),
+                        &plain_inline(children),
+                        self.protocol,
+                        self.images,
+                    );
+                    if image.starts_with('\x1b') {
+                        out.push_str(&image);
+                    }
+                }
+                Node::Container(_, children) => self.table_images(children, out),
+                _ => {}
+            }
+        }
     }
 }
 

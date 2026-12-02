@@ -104,6 +104,22 @@ mod tests {
         }
     }
     #[test]
+    fn v_checkbox_and_standalone_checkbox_lines_render() {
+        let list = plain(
+            "- [ ] todo\n- [V] done\n- [v] also done\n- [x] standard",
+            80,
+        );
+        assert!(list.contains("• ☐ todo"), "{list}");
+        assert!(list.contains("• ☑ done"), "{list}");
+        assert!(list.contains("• ☑ also done"), "{list}");
+        assert!(list.contains("• ☑ standard"), "{list}");
+
+        let standalone = plain("[ ] todo\n[V] done", 80);
+        assert!(standalone.contains("☐ todo\n☑ done\n"), "{standalone}");
+        assert!(plain("A [V] marker in text", 80).contains("A [V] marker in text"));
+        assert!(plain("- `[V] code`", 80).contains("[V] code"));
+    }
+    #[test]
     fn tables_align_and_fit_terminal() {
         let result = plain(
             "| Name | Count |\n| :--- | ---: |\n| 가나다 | 1 |\n| Long name here | 200 |",
@@ -164,6 +180,24 @@ mod tests {
         assert!(iterm.contains("\x1b]1337;File=inline=1;"));
         assert!(fallback.contains("[Image: sample"));
         assert!(!fallback.contains('\x1b'));
+    }
+    #[test]
+    fn table_images_are_emitted_outside_table_cells() {
+        let dir = std::env::temp_dir().join(format!("dcat-table-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sample.png");
+        image::RgbImage::from_pixel(2, 2, image::Rgb([0, 0, 255]))
+            .save(&path)
+            .unwrap();
+        let source = "| ![preview](sample.png) | Description |\n|:---:|:---:|\n| Markdown | Code |";
+        let rendered = render(source, false, 80, &dir, Protocol::Iterm2, true);
+        std::fs::remove_dir_all(dir).unwrap();
+        let image_end = rendered.find('\x07').unwrap();
+        let table_start = rendered.find('│').unwrap();
+        assert!(image_end < table_start);
+        assert!(rendered[image_end + 1..table_start].starts_with('\n'));
+        assert!(rendered[table_start..].contains("[Image: preview"));
+        assert!(!rendered[table_start..].contains("\x1b]1337;"));
     }
     #[test]
     fn links_are_clickable_only_with_terminal_formatting() {
