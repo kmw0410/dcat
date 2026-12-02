@@ -1,16 +1,15 @@
 [한국어](./README_ko.md)
 
 # dcat
-A terminal Markdown and document viewer for Linux, written in Rust.
+A terminal Markdown and text viewer for Linux, written in Rust.
 
 ## Features
 dcat provides the following features:
 
-- Markdown rendering
-- Syntax highlighting
-- Image display **(available only in supported terminals)**
-- Checkbox lists, strikethrough, and clickable links in rendered Markdown
-- Command-line flags and options
+- Markdown rendering with task lists, strikethrough, and links
+- Syntax highlighting based on file extensions
+- Images embedded in Markdown **(on supported terminals)**
+- CLI options and settings managed with `dcat configure`
 
 <details>
 <summary>Supported languages and file types</summary>
@@ -20,9 +19,7 @@ Rust, Python, C, C++, C#, Java, Go, JavaScript, TypeScript, TSX, TOML, Nix, Dock
 </details>
 
 ## Build and installation
-Follow [BUILD.md](./BUILD.md) to build and install dcat, or use a prebuilt binary available under Releases.
-
-**The guide also covers Nix usage.**
+See [BUILD.md](./BUILD.md) for release binary installation, Nix usage, and source builds.
 
 ## Usage
 Run the following commands in your terminal. These examples use Markdown and source code files; combine the options as needed.
@@ -30,15 +27,21 @@ Run the following commands in your terminal. These examples use Markdown and sou
 ```sh
 # Markdown
 dcat YOUR_DOCUMENTS.md
-dcat YOUR_DOCUMENTS.md --source # Display without rendering (for this invocation)
+dcat YOUR_DOCUMENTS.md --source # Show syntax-highlighted Markdown source
 dcat YOUR_DOCUMENTS.md --render # Display rendered Markdown (for this invocation)
+```
 
+```sh
 # Source code
 dcat main.rs
 dcat --language python main.py # Specify the language
 dcat --list-languages # Show all supported syntax names and extensions
 dcat main.rs lib.rs # Display multiple files in order
+```
 
+```sh
+# Other
+dcat configure # Open the settings menu
 # Disable colors
 dcat main.css --no-color
 

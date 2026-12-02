@@ -1,16 +1,15 @@
 [English](./README.md)
 
 # dcat
-Rust로 제작된 Linux용 터미널 마크다운·문서 뷰어
+Rust로 제작된 리눅스용 터미널 마크다운·텍스트 뷰어
 
 ## 기능
 dcat은 다음과 같은 기능을 제공합니다.
 
-- Markdown 파일 렌더링
-- 파일 구문 강조
-- 이미지 출력 **(지원하는 터미널에서만 사용 가능)**
-- 렌더링된 Markdown의 체크박스 목록, 취소선, 클릭 가능한 링크 표시
-- 플래그 및 옵션 지원
+- 마크다운 렌더링 (체크박스 목록, 취소선, 링크 등)
+- 파일 확장자에 따른 문법 강조
+- 마크다운에 포함된 이미지 표시 **(지원하는 터미널에서만 가능)**
+- CLI 옵션과 `dcat configure` 설정 지원
 
 <details>
 <summary>지원 언어 및 파일 형식</summary>
@@ -20,9 +19,7 @@ Rust, Python, C, C++, C#, Java, Go, JavaScript, TypeScript, TSX, TOML, Nix, Dock
 </details>
 
 ## 빌드 및 설치
-[BUILD.md](./BUILD.md) (영문)을 참고하여 빌드 후 설치를 진행하세요. 또는 Releases에 올라와있는 바이너리 파일을 사용해도 됩니다.
-
-**Nix 사용 방법도 해당 문서에 포함되어 있습니다.**
+[BUILD.md](./BUILD.md) (영문)에서 릴리스 바이너리 설치, Nix 사용, 소스 빌드 방법을 확인하세요.
 
 ## 사용 방법
 터미널에서 다음과 같이 명령어를 사용하세요. 예시는 Markdown 및 코드 파일을 기준으로 작성했으며, 상황에 따라 적절히 조합하여 사용할 수 있습니다.
@@ -30,15 +27,21 @@ Rust, Python, C, C++, C#, Java, Go, JavaScript, TypeScript, TSX, TOML, Nix, Dock
 ```sh
 # Markdown
 dcat YOUR_DOCUMENTS.md
-dcat YOUR_DOCUMENTS.md --source # 렌더링 없이 표시 (일회성 플래그)
+dcat YOUR_DOCUMENTS.md --source # 렌더링 없이 원문을 문법 강조해 표시
 dcat YOUR_DOCUMENTS.md --render # 렌더링 후 표시 (일회성 플래그)
+```
 
+```sh
 # 코드
 dcat main.rs
 dcat --language python main.py # 언어 지정
 dcat --list-languages # 지원하는 문법 이름과 확장자 확인
 dcat main.rs lib.rs # 여러 파일을 순서대로 출력
+```
 
+```sh
+# 기타
+dcat configure # 설정 메뉴 열기
 # 색상 표시 끄기
 dcat main.css --no-color
 

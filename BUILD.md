@@ -39,6 +39,17 @@ nix develop --command cargo test --locked
 nix flake check
 ```
 
+To use dcat as an input in another flake, add it alongside that flake's `nixpkgs` input:
+
+```nix
+inputs.dcat = {
+  url = "github:kmw0410/dcat";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+Add `inputs.dcat.packages.${pkgs.stdenv.hostPlatform.system}.default` to `home.packages` or `environment.systemPackages` in a module that receives `inputs`.
+
 ## Validation
 
 ```sh
@@ -83,10 +94,13 @@ The release title follows the format **dcat v0.1.0**. It is published as a regul
 
 ### Using a release binary
 
-Download the file matching your architecture, then rename it and make it executable:
+Download the file matching your Linux architecture from GitHub Releases. For example, install the x86_64 binary in `~/.local/bin` with:
 
 ```sh
-mv dcat-x86_64-unknown-linux-musl dcat
-chmod +x dcat
-./dcat --version
+mkdir -p "$HOME/.local/bin"
+mv "$HOME/Downloads/dcat-x86_64-unknown-linux-musl" "$HOME/.local/bin/dcat"
+chmod +x "$HOME/.local/bin/dcat"
+"$HOME/.local/bin/dcat" --version
 ```
+
+Replace the downloaded filename with the asset for your architecture. Add `~/.local/bin` to your `PATH` to run `dcat` by name from any directory.
