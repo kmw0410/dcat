@@ -112,6 +112,22 @@ pub struct Renderer<'a> {
     pub protocol: crate::config::Protocol,
     pub images: bool,
 }
+
+pub fn is_block(node: &Node<'_>) -> bool {
+    matches!(
+        node,
+        Node::Container(
+            Tag::Paragraph
+                | Tag::Heading { .. }
+                | Tag::CodeBlock(_)
+                | Tag::BlockQuote(_)
+                | Tag::List(_)
+                | Tag::Table(_),
+            _
+        ) | Node::Leaf(Event::Rule)
+    )
+}
+
 impl Renderer<'_> {
     fn inline(&self, nodes: &[Node<'_>]) -> String {
         let mut out = String::new();
@@ -190,10 +206,14 @@ impl Renderer<'_> {
         }
         text.split('\n')
             .map(|line| {
-                textwrap::wrap(line, self.width.saturating_sub(prefix.width()).max(1))
-                    .iter()
-                    .map(|part| format!("{prefix}{part}\n"))
-                    .collect::<String>()
+                textwrap::wrap(
+                    line,
+                    textwrap::Options::new(self.width.saturating_sub(prefix.width()).max(1))
+                        .wrap_algorithm(textwrap::WrapAlgorithm::FirstFit),
+                )
+                .iter()
+                .map(|part| format!("{prefix}{part}\n"))
+                .collect::<String>()
             })
             .collect()
     }
@@ -201,19 +221,7 @@ impl Renderer<'_> {
         let mut out = String::new();
         let mut inline = Vec::new();
         for node in nodes {
-            let block = matches!(
-                node,
-                Node::Container(
-                    Tag::Paragraph
-                        | Tag::Heading { .. }
-                        | Tag::CodeBlock(_)
-                        | Tag::BlockQuote(_)
-                        | Tag::List(_)
-                        | Tag::Table(_),
-                    _
-                ) | Node::Leaf(Event::Rule)
-            );
-            if !block {
+            if !is_block(node) {
                 inline.push(node.clone());
                 continue;
             }
@@ -355,10 +363,14 @@ impl Renderer<'_> {
         for (row_index, row) in rows.iter().enumerate() {
             let wrapped: Vec<Vec<String>> = (0..count)
                 .map(|i| {
-                    textwrap::wrap(row.get(i).map(String::as_str).unwrap_or(""), widths[i])
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect()
+                    textwrap::wrap(
+                        row.get(i).map(String::as_str).unwrap_or(""),
+                        textwrap::Options::new(widths[i])
+                            .wrap_algorithm(textwrap::WrapAlgorithm::FirstFit),
+                    )
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect()
                 })
                 .collect();
             for line in 0..wrapped.iter().map(Vec::len).max().unwrap_or(1) {

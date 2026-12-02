@@ -1,5 +1,8 @@
 use pulldown_cmark::HeadingLevel;
-use std::path::Path;
+use std::{
+    io::{self, BufWriter, Write},
+    path::Path,
+};
 mod layout;
 mod parser;
 fn heading_style(level: HeadingLevel) -> &'static str {
@@ -12,6 +15,42 @@ fn heading_style(level: HeadingLevel) -> &'static str {
         HeadingLevel::H6 => "\x1b[2;3m",
     }
 }
+pub fn render_to(
+    source: &str,
+    color: bool,
+    width: usize,
+    base: &Path,
+    protocol: crate::config::Protocol,
+    images: bool,
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    let mut out = BufWriter::with_capacity(32 * 1024, out);
+    let renderer = layout::Renderer {
+        color,
+        width: width.max(1),
+        base,
+        protocol,
+        images,
+    };
+    let mut inline = Vec::new();
+    for node in parser::parse(source) {
+        if !layout::is_block(&node) {
+            inline.push(node);
+            continue;
+        }
+        if !inline.is_empty() {
+            out.write_all(renderer.blocks(&inline, "").as_bytes())?;
+            inline.clear();
+        }
+        out.write_all(renderer.blocks(&[node], "").as_bytes())?;
+    }
+    if !inline.is_empty() {
+        out.write_all(renderer.blocks(&inline, "").as_bytes())?;
+    }
+    out.flush()
+}
+
+#[cfg(test)]
 pub fn render(
     source: &str,
     color: bool,
@@ -20,14 +59,10 @@ pub fn render(
     protocol: crate::config::Protocol,
     images: bool,
 ) -> String {
-    layout::Renderer {
-        color,
-        width: width.max(1),
-        base,
-        protocol,
-        images,
-    }
-    .blocks(&parser::parse(source), "")
+    let mut out = Vec::new();
+    render_to(source, color, width, base, protocol, images, &mut out)
+        .expect("writing to Vec cannot fail");
+    String::from_utf8(out).expect("renderer produces UTF-8")
 }
 
 #[cfg(test)]
@@ -36,6 +71,19 @@ mod tests {
     use crate::config::Protocol;
     fn plain(source: &str, width: usize) -> String {
         render(source, false, width, Path::new("."), Protocol::None, false)
+    }
+    #[test]
+    fn streaming_matches_whole_document_rendering() {
+        let source = "# Title\n\nParagraph with **bold** and [link](https://example.com).\n\n<div>one</div>\n\n<div>two</div>\n\n- first\n- second\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n\n---\n";
+        let nodes: Vec<_> = parser::parse(source).collect();
+        let renderer = layout::Renderer {
+            color: false,
+            width: 32,
+            base: Path::new("."),
+            protocol: Protocol::None,
+            images: false,
+        };
+        assert_eq!(plain(source, 32), renderer.blocks(&nodes, ""));
     }
     #[test]
     fn code_preserves_tabs_spaces_and_long_lines() {

@@ -58,7 +58,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map(|s| usize::from(s.0))
         .unwrap_or(80);
     let render_markdown =
-        |data: &[u8], path: &Path| -> Result<String, Box<dyn std::error::Error>> {
+        |data: &[u8], path: &Path, out: &mut dyn Write| -> Result<(), Box<dyn std::error::Error>> {
             if image::guess_format(data).is_ok() {
                 return Err(format!(
             "{}: direct image viewing is unsupported; images in Markdown documents are supported",
@@ -72,14 +72,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     path.display()
                 )
             })?;
-            Ok(markdown::render(
+            markdown::render_to(
                 text,
                 color,
                 width,
                 path.parent().unwrap_or(Path::new(".")),
                 protocol,
                 !args.no_images,
-            ))
+                out,
+            )?;
+            Ok(())
         };
     let mut out = io::stdout().lock();
     if args.files.is_empty() {
@@ -90,7 +92,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let language = language(path, args.language.as_deref());
         if rendering && is_markdown(language) {
             let data = read_markdown(io::stdin().lock(), path)?;
-            out.write_all(render_markdown(&data, path)?.as_bytes())?;
+            render_markdown(&data, path, &mut out)?;
         } else {
             stream_source(
                 io::stdin().lock(),
@@ -130,7 +132,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if args.files.len() > 1 && terminal && !args.plain {
                     out.write_all(output::document_header(label, color, width).as_bytes())?;
                 }
-                out.write_all(render_markdown(&data, label)?.as_bytes())?;
+                render_markdown(&data, label, &mut out)?;
             } else if path == Path::new("-") {
                 let mut display = config.display;
                 display.file_name |= args.files.len() > 1;
