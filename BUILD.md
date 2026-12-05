@@ -80,7 +80,7 @@ nix shell nixpkgs#actionlint --command actionlint .github/workflows/*.yml
 | Linux ARM64 | `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | Native musl |
 | Linux ARMv7 hard-float | `armv7-unknown-linux-musleabihf` | `ubuntu-24.04` | cross |
 
-The 32-bit targets are built using Docker-based `cross` 0.2.5. Each output is checked for static linking. Release assets include uncompressed executables named `dcat-<target>`, Debian (`.deb`), RPM (`.rpm`), and Arch Linux (`.pkg.tar.xz`) packages for each target, plus a `SHA256SUMS` file. Arch Linux officially supports x86_64; the other Arch packages target compatible community ports. Packages install the executable to `/usr/bin/dcat`. The release body includes the release commit, a download table, and SHA-256 checksums. GitHub's automatically generated source archives are listed separately.
+The 32-bit targets are built using Docker-based `cross` 0.2.5. Each output is checked for static linking. Release assets include uncompressed executables named `dcat-<target>`, Debian (`.deb`), RPM (`.rpm`), and Arch Linux (`.pkg.tar.xz`) packages for each target, plus a `SHA256SUMS` file. Arch Linux officially supports x86_64; the other Arch packages target compatible community ports. Packages install the executable to `/usr/bin/dcat`. The release body includes the commits in the triggering push (or the selected commit for a manual run), a download table, and SHA-256 checksums. GitHub's automatically generated source archives are listed separately.
 
 ### Publishing a version
 
