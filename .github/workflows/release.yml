@@ -180,12 +180,6 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
-          PREVIOUS_TAG="$(git tag --merged HEAD --sort=-version:refname | awk -v tag="$TAG" '$0 ~ /^v[0-9]+[.][0-9]+[.][0-9]+$/ && $0 != tag && !found { print; found=1 }')"
-          if [ -n "$PREVIOUS_TAG" ]; then
-            RANGE="${PREVIOUS_TAG}..HEAD"
-          else
-            RANGE=HEAD
-          fi
           (
             cd dist
             sha256sum dcat-* dcat_* > SHA256SUMS
@@ -195,7 +189,7 @@ jobs:
           {
             printf '## Changelog\n\n'
             printf 'Built from commit `%s`.\n\n' "$GITHUB_SHA"
-            git log "$RANGE" --no-merges --format='- %s (%h)'
+            git log -1 --format='- %s (%h)'
             printf '\n## Downloads\n\n'
             printf 'Standalone Linux binaries; no archive extraction required.\n\n'
             printf '| Architecture | Binary |\n| --- | --- |\n'
