@@ -80,7 +80,7 @@ nix shell nixpkgs#actionlint --command actionlint .github/workflows/*.yml
 | Linux ARM64 | `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | Native musl |
 | Linux ARMv7 hard-float | `armv7-unknown-linux-musleabihf` | `ubuntu-24.04` | cross |
 
-The 32-bit targets are built using Docker-based `cross` 0.2.5. Each output is checked for static linking. Release assets are uncompressed executables named `dcat-<target>` and a `SHA256SUMS` checksum file. The release body includes a changelog since the previous reachable version tag (all commits for the first release), a download table, and SHA-256 checksums. Rerunning publication also updates an existing release body. GitHub's automatically generated source archive links are listed separately.
+The 32-bit targets are built using Docker-based `cross` 0.2.5. Each output is checked for static linking. Release assets include uncompressed executables named `dcat-<target>`, Debian (`.deb`), RPM (`.rpm`), and Arch Linux (`.pkg.tar.xz`) packages for each target, plus a `SHA256SUMS` file. Arch Linux officially supports x86_64; the other Arch packages target compatible community ports. Packages install the executable to `/usr/bin/dcat`. The release body includes a changelog since the previous reachable version tag (all commits for the first release), a download table, and SHA-256 checksums. GitHub's automatically generated source archives are listed separately.
 
 ### Publishing a version
 
@@ -90,7 +90,7 @@ Push changes to `main`; no manual tag push is required. The workflow derives `vM
 git push origin main
 ```
 
-The release title follows the format **dcat v0.1.0**. It is published as a regular release, not a draft or prerelease. Pushes with the same Cargo version update the existing release assets and notes without moving its Git tag; the notes identify the actual build commit. Bump the Cargo version for a distinct release with a matching source tag. Manual runs must select `main`. Publication uses the workflow's `GITHUB_TOKEN` with `contents: write` permission on the release job.
+The release title follows the format **dcat v0.1.0**. It is published as a regular release, not a draft or prerelease. Pushes with a Cargo version that already has a release leave that release unchanged. Bump the Cargo version for a new release. If its tag already exists, it must point to the commit being released. Manual runs must select `main`. Publication uses the workflow's `GITHUB_TOKEN` with `contents: write` permission on the release job.
 
 ### Using a release binary
 
@@ -104,3 +104,15 @@ chmod +x "$HOME/.local/bin/dcat"
 ```
 
 Replace the downloaded filename with the asset for your architecture. Add `~/.local/bin` to your `PATH` to run `dcat` by name from any directory.
+
+### Installing a distribution package
+
+Download the package matching your system and architecture from the release, then install it with the appropriate command:
+
+```sh
+sudo apt install ./dcat_<version>_<architecture>.deb
+sudo dnf install ./dcat-<version>.<architecture>.rpm
+sudo pacman -U ./dcat-<version>-1-<architecture>.pkg.tar.xz
+```
+
+Use the actual downloaded filename in place of the example.

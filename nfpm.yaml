@@ -1,0 +1,19 @@
+name: dcat
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: dcat contributors
+description: Immediate terminal document viewer
+homepage: https://github.com/kmw0410/dcat
+license: MIT
+contents:
+  - src: package-dcat
+    dst: /usr/bin/dcat
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/licenses/dcat/LICENSE
+    file_info:
+      mode: 0644
